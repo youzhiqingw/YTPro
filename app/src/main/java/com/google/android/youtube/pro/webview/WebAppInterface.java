@@ -325,4 +325,14 @@ public class WebAppInterface {
 			Toast.makeText(activity, activity.getString(R.string.no_pip), Toast.LENGTH_SHORT).show();
 		}
 	}
+
+	// 2026-11-29：现代 WebView（Chrome 79+）原生自带 navigator.mediaSession，bgplay.js
+	// 的 polyfill（条件 !('mediaSession' in navigator)）被整体跳过，MainActivity.isPlaying
+	// 无人驱动，onUserLeaveHint 的 HOME→PiP 判断恒 false。纯状态写入，不启动通知服务、
+	// 不触碰 mediaSession/ForegroundService 标志；老 WebView 上 bgplay 桥写的是同值，幂等无冲突。
+	// ProGuard：app/proguard-rules.pro 已有类级 keep（WebAppInterface { *; }），无需改动。
+	@JavascriptInterface
+	public void reportPlaying(boolean playing) {
+		activity.isPlaying = playing;
+	}
 }

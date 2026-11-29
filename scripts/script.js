@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.20";
+var YTProVer="4.21";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -1055,7 +1055,7 @@ stroke="black" ${ !isD ? "stroke-width='1'" : "" } stroke-linejoin="round" strok
 
 
 
-<z style="margin-left:6px">by Prateek Chaubey</z>
+<z style="margin-left:6px"></z>
 </div>
 `;
 
@@ -1997,7 +1997,11 @@ oldDiskl=document.createElement("span");
 oldDiskl.setAttribute("id","diskl");
 oldDiskl.innerHTML=dislikes;
 oldDiskl.style.marginLeft="5px";
-insertAfter(elm.getElementsByClassName("yt-spec-button-shape-next__icon")[0],oldDiskl);
+/*2026-11-29 DOM 漂移适配：mweb 图标类已从 yt-spec-button-shape-next__icon（双下划线）
+改名为 ytSpecButtonShapeNextIcon（驼峰）。旧类在前（老 DOM/桩测试兼容），新类回退；
+两类都找不到时 insertAfter 内部 try/catch 静默，行为与现状一致。*/
+insertAfter(elm.getElementsByClassName("yt-spec-button-shape-next__icon")[0]
+  || elm.getElementsByClassName("ytSpecButtonShapeNextIcon")[0],oldDiskl);
 }else{
 oldDiskl.innerHTML=dislikes;
 }
@@ -2177,7 +2181,10 @@ function ytproCurrentTitle(){
     if(window.location.pathname.indexOf("shorts") > -1){
       t=document.getElementsByClassName('ytShortsVideoTitleViewModelShortsVideoTitle')[0].textContent;
     }else{
-      t=document.getElementsByClassName('slim-video-metadata-header')[0].textContent;
+      /*2026-11-29 DOM 漂移适配：标题容器从 slim-video-metadata-header 迁到
+      ytVideoMetadataViewModelTitle。新选择器优先，旧的保留为回退（服务端灰度回滚时仍有效）。*/
+      t=document.getElementsByClassName('ytVideoMetadataViewModelTitle')[0];
+      t=(t||document.getElementsByClassName('slim-video-metadata-header')[0]).textContent;
     }
     return t.replace(/\s+/g," ").trim();
   }catch(e){ return ""; }
@@ -2351,7 +2358,7 @@ ytproRemoveSpeedControls();
 }
 
 
-setInterval(pkc,0);
+setInterval(pkc,250);
 
 
 
@@ -2490,7 +2497,15 @@ title:document.getElementsByClassName('ytShortsVideoTitleViewModelShortsVideoTit
 
 var vDetails={
 thumb:dataURI,
-title:document.getElementsByClassName('slim-video-metadata-header')[0].textContent.replaceAll("|","").replaceAll("\\","").replaceAll("?","").replaceAll("*","").replaceAll("<","").replaceAll("/","").replaceAll(":","").replaceAll('"',"").replaceAll(">","")
+/*2026-11-29 DOM 漂移适配 + 作用域修复：此函数在 ytproMainDivE 的 if 块外（全局），
+而 ytproCurrentTitle 定义在该 if 块内，Chrome 79+ 的块内函数声明不提升到全局，
+跨作用域调用会抛 ReferenceError（真机 logcat 实测复现，收藏点击完全失效）。
+故这里内联读取标题：新选择器优先、旧选择器回退，与 ytproCurrentTitle 内部分支一致；
+净化链保持不变。若要把标题提取收敛成单一入口，需先把 ytproCurrentTitle 提到全局再改。*/
+title:(document.getElementsByClassName('ytVideoMetadataViewModelTitle')[0]
+|| document.getElementsByClassName('slim-video-metadata-header')[0]
+|| {textContent:""}).textContent.replace(/\s+/g," ").trim()
+.replaceAll("|","").replaceAll("\\","").replaceAll("?","").replaceAll("*","").replaceAll("<","").replaceAll("/","").replaceAll(":","").replaceAll('"',"").replaceAll(">","")
 }
 
 /*
@@ -2695,19 +2710,55 @@ document.addEventListener("fullscreenchange",function(){
 
 
 //request full screen
+/*isPlaying 状态上报（2026-11-29）：现代 WebView（Chrome 79+）原生自带 navigator.mediaSession，
+bgplay.js 的 polyfill（条件 !('mediaSession' in navigator)）被整体跳过，MainActivity.isPlaying
+无人驱动，onUserLeaveHint 的 HOME→PiP 判断恒 false（真机实测复现）。
+2026-11-29 真机二次复测（API 37 / Chrome 149）：仅靠 play/pause 事件不可靠——YouTube 自动播放的
+play 事件早于脚本安装，之后持续播放不再触发任何 play/pause；navigator.mediaSession.playbackState
+也恒为 "none"。因此保留事件监听（手动暂停/播放/换片时即时生效），并增加 500ms 兜底轮询：
+直接读主播放器 video-stream 的 paused（权威状态），只在状态变化时上报。
+- 事件与轮询统一走 report()，内部去重，重复安装时两个通道写同值，幂等；
+- 纯状态写入（Android.reportPlaying 只置 isPlaying，不启动通知服务），
+  老 WebView 上 bgplay 桥写的是同值，幂等无冲突；桥缺失时 try/catch 静默（5.5 降级）；
+- 500ms 间隔对 PiP 场景足够（用户按 HOME 到 onUserLeaveHint 有秒级窗口），开销可忽略。*/
+function ytproReportPlayingInstall(){
+  if(document.__ytproReportPlaying){ return; }
+  document.__ytproReportPlaying=true;
+  var last=null;
+  function report(v){
+    if(v===last){ return; }
+    last=v;
+    try{ Android.reportPlaying(v); }catch(err){}
+  }
+  document.addEventListener("play",function(e){
+    var cn=(e.target&&e.target.className&&e.target.className.toString)?e.target.className.toString():"";
+    if(cn.indexOf("video-stream")>-1){ report(true); }
+  },true);
+  document.addEventListener("pause",function(e){
+    var cn=(e.target&&e.target.className&&e.target.className.toString)?e.target.className.toString():"";
+    if(cn.indexOf("video-stream")>-1){ report(false); }
+  },true);
+  setInterval(function(){
+    var v=document.getElementsByClassName("video-stream")[0];
+    if(v){ report(!v.paused); }
+  },500);
+}
+ytproReportPlayingInstall();
+
 /*全屏方向判定：用 videoWidth/videoHeight（视频真实分辨率）判断横竖屏，
 而不是 getBoundingClientRect()（那是非全屏下播放器盒子的尺寸，9:16 竖屏
-视频在详情页被压成横向盒子时会被误判成横屏）。元数据未就绪时回退到盒子
-尺寸判断，避免 0 值。*/
-function ytproFullscreenIsPortrait(){
+视频在详情页被压成横向盒子时会被误判成横屏）。
+2026-11-08 issue #133：元数据未就绪时不再回退盒子尺寸——在平板/横屏设备上，
+详情页的 16:9 横向盒子会把 9:16 竖屏视频误判成横屏。此时改为返回 null
+（方向未知），由调用方跳过桥接调用、等 loadedmetadata 就绪后再锁定。 */
+function ytproFullscreenIsPortraitStrict(){
   var v=document.getElementsByClassName('video-stream')[0];
-  if(!v){ return false; }
+  if(!v){ return null; }
   try{
     var w=v.videoWidth, h=v.videoHeight;
     if(w>0 && h>0){ return h > w; }
-    var r=v.getBoundingClientRect();
-    return r.height > r.width;
-  }catch(e){ return false; }
+    return null; // 元数据未就绪，方向未知
+  }catch(e){ return null; }
 }
 
 /*全屏方向/画面自愈（2026-10-25，所有者报告：详情页横屏转全屏竖屏时大小/位置/方向
@@ -2715,15 +2766,29 @@ function ytproFullscreenIsPortrait(){
 在 16:9 详情盒子里会把 9:16 视频误判成横屏；且 fullscreenchange 原本不重放方向与
 画面比例，进入全屏后没有任何自愈路径。重报时机：requestFullscreen/webkit 补丁、
 fullscreenchange、yt-navigate-finish（全屏自动连播换片重锁方向）、loadedmetadata
-（下方全局捕获，元数据就绪后自愈）。Java 侧 fullScreen() 在全屏激活时会重锁方向。*/
+（下方全局捕获，元数据就绪后自愈）。Java 侧 fullScreen() 在全屏激活时会重锁方向。
+
+2026-11-08 issue #133 增强：元数据未就绪时不再用盒子尺寸回退值立即锁定方向，
+而是返回 null（未知），由 loadedmetadata 自愈在元数据就绪后再锁定。避免平板
+横屏下 9:16 竖屏视频被误判为横屏导致方向错误。*/
 function ytproSyncFullscreen(){
-  try{ Android.fullScreen(ytproFullscreenIsPortrait()); }catch(e){}
+  /* 2026-11-08 issue #133：Android.fullScreen 的桥接参数是原始 boolean，
+     传 null 会被 JS→Java 转成 false（横屏），违背「元数据未就绪不锁方向」的意图。
+     因此 strict 返回 null 时跳过桥接调用，等 loadedmetadata 自愈后再锁。 */
+  try{
+    var ytproP=ytproFullscreenIsPortraitStrict();
+    if(ytproP !== null){
+      Android.fullScreen(ytproP);
+    }
+  }catch(e){}
   try{ applyAspect(); }catch(e){}
 }
 
 /*loadedmetadata 全局捕获（2026-10-25 二次强化）：loadedmetadata 不冒泡，capture 在
 document 上可截获任意 video 的该事件。仅全屏激活时重同步（非全屏换片由
-yt-navigate-finish 时机负责），覆盖：进全屏时元数据晚到、全屏中自动连播换片。*/
+yt-navigate-finish 时机负责），覆盖：进全屏时元数据晚到、全屏中自动连播换片。
+2026-11-08 issue #133：元数据就绪后必定有 videoWidth>0，此时 ytproSyncFullscreen
+会锁定正确方向，不再依赖盒子尺寸回退。*/
 function ytproOnLoadedMetadata(){
   if(document.fullscreenElement || document.webkitFullscreenElement){
     ytproSyncFullscreen();
@@ -3376,7 +3441,29 @@ function updateAspectButton(){
 const targetNode = document.body;
 const config = { childList: true, subtree: true };
 
-const observer = new MutationObserver(() => {
+/* MutationObserver 节流（2026-11-08，issue #155 过热修复）：
+   DOM 变化是爆发式的（一次交互触发几十次 mutation），若每次都同步执行
+   extraSpeed/adsBlock/applyAspect 等开销较大的回调，会显著推高 CPU 占用。
+   采用「首个变化开启 200ms 窗口，窗口内的后续变化合并到同一次执行」的节流：
+   - 待执行期间不再排新定时器、也不重置计时器，所以执行时机是首个变化后
+     约 200ms，而不是最后一次变化后 200ms；
+   - 不改成「每次变化都重置计时器」的原因是防饿死：YouTube 页面的小 mutation
+     持续不断，每次重置会让回调被无限推迟，设置入口/控件显隐等更新永远不出现；
+   - 回调本身用 requestAnimationFrame 包裹，避免阻塞主线程渲染。
+   实测（browser-sim）：9ms 内 120 次 mutation 只排 1 个定时器；
+   ytproObserverRun 自身改 DOM 会再次触发观察器，稳态约每 200ms 运行一次。 */
+var ytproObserverPending=false;
+var ytproObserverTimer=null;
+function ytproObserverFlush(){
+  ytproObserverTimer=null;
+  if(ytproObserverPending){
+    ytproObserverPending=false;
+    requestAnimationFrame(function(){
+      ytproObserverRun();
+    });
+  }
+}
+function ytproObserverRun(){
 
 
 //speed
@@ -3410,12 +3497,24 @@ ytproHideStylesApply();
 addSettingsTab();
 
 
+/* 2026-11-08 issue #133：元数据未就绪时不锁方向（null），
+   只在确实知道横竖屏时才上报，避免平板横屏盒子误判。 */
 try{
-Android.fullScreen(ytproFullscreenIsPortrait());
+  var ytproStrict=ytproFullscreenIsPortraitStrict();
+  if(ytproStrict !== null){
+    Android.fullScreen(ytproStrict);
+  }
 }
 catch{}
 
 
+}
+
+const observer = new MutationObserver(function(){
+  if(!ytproObserverPending){
+    ytproObserverPending=true;
+    ytproObserverTimer=setTimeout(ytproObserverFlush, 200);
+  }
 });
 
 // Start observing changes in the body

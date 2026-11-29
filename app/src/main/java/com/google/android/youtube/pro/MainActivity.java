@@ -200,6 +200,13 @@ public class MainActivity extends Activity {
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         // 2026-10-25 上游同步：先置 isPip 再跑 JS——evaluateJavascript 异步，回调里可能读取该状态
         isPip = isInPictureInPictureMode;
+        // 2026-11-08 issue #155：进入系统 PiP 时清除屏幕常亮（省电、防过热），
+        // 退出 PiP 且仍在播放时恢复。避免前台看视频不熄屏（体验）与后台省电冲突。
+        if (isInPictureInPictureMode) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else if (isPlaying) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
         if (web != null) {
             web.evaluateJavascript(isInPictureInPictureMode ? "PIPlayer();" : "removePIP();", null);
         }
