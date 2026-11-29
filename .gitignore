@@ -1,15 +1,27 @@
-# Gradle build output
+# ---- Gradle / Android build output ----
 .gradle/
 build/
 app/build/
+app/release/
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
 
 # Generated YTPRO assets (copied from scripts/ at build time)
 app/src/main/assets/ytpro/
 
-# Local configuration
-local.properties
+# Built packages (build/ is ignored already; this guards stray copies)
+*.apk
+*.aab
+*.ap_
+*.dex
 
-# Local emulator / test tooling (downloaded during local development)
+# ---- Local configuration ----
+local.properties
+gradle.properties.local
+
+# ---- Local emulator / test tooling (downloaded during local development) ----
 .gradle-user/
 .avd-home/
 .android-sdk/
@@ -17,17 +29,33 @@ local.properties
 .tmp/
 tmp/
 .pnpm-store/
+node_modules/
 *.shot-*.png
+*.session.png
+logcat*.txt
 
-# Mimosa security scan local history
+# ---- Mimosa security scan local history ----
 .mimosa/
 
-# IDE
+# ---- IDE / editor ----
 .idea/
+.vscode/
 *.iml
-.DS_Store
+*.code-workspace
 
-# Signing keys and local secrets (never commit to VCS)
+# ---- OS junk ----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- Runtime / JVM crash dumps ----
+*.log
+hs_err_pid*
+*.hprof
+*.orig
+*.rej
+
+# ---- Local secrets (never commit to VCS) ----
 *.jks
 *.keystore
 *.p12
@@ -35,35 +63,15 @@ tmp/
 keystore.properties
 keystore_base64.txt
 remote_gradle_b64.txt
-docs/wizestream-assessment.md
-docs/scene24_亮度音量调节_UI审查.md
-docs/scene24_全屏齿轮修复方案.md
-docs/ytpro-倍速播放完整方案.md
-.zcode/plans/plan-sess_768b5361-54b2-4518-b92f-a04fc1f67d51.md
-docs/安卓模拟器测试教程.md
-docs/落地功能实施方案.md
-docs/上游issues整理.md
-docs/PLAN.md
-.zcode/plans/plan-sess_f90970a2-6a1b-4b7b-aed1-a6590a886273.md
-docs/与上游差异对照及改动清单.md
-docs/noutube-integration-spec.md
-docs/NouTube功能集成Spec.md
-docs/NouTube设计扩展方案.md
-docs/RELEASE_SIGNING.md
-docs/dev/research-notes.md
-docs/design/滑动跳转.md
-docs/NouTube迁移评估.md
-docs/滑动跳转.md
-docs/research-notes.md
-docs/设置面板与全屏齿轮核查.md
+.env
+.env.local
 .zcodeignore
+.zcode/plans/
 
-# Archived superseded working notes (moved out of docs/ on 2026-10-25, see docs/README.md)
-docs/archive/
-
-# Local working notes / AI session docs (not for VCS)
+# ---- Local working notes / AI session docs (not for VCS) ----
+# docs/ 整体不入库，仅 docs/RELEASE_SIGNING.md 例外（已被 git 跟踪，忽略规则不影响它）
+/docs
 DESIGN.md
 claude.md
 *.session.md
 /tools/browser-sim
-/docs
