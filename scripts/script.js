@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.21";
+var YTProVer="4.22";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -82,6 +82,8 @@ if(localStorage.getItem("ytpro_lite") == null){localStorage.setItem("ytpro_lite"
 if(localStorage.getItem("ytpro_hideStyles") == null){localStorage.setItem("ytpro_hideStyles","{}");}
 if(localStorage.getItem("ytpro_seekSwipe") == null){localStorage.setItem("ytpro_seekSwipe","false");}
 if(localStorage.getItem("ytpro_mediaGestures") == null){localStorage.setItem("ytpro_mediaGestures","true");}
+/*播放页操作条视觉统一（2026-11-29）：'' = 新版生效（默认）；"1" = 回退旧样式。*/
+if(localStorage.getItem("ytpro_ab_legacy") == null){localStorage.setItem("ytpro_ab_legacy","");}
 /*viewport 统一走 ytproApplyViewport()（已判空 + 缓存 meta）；启动时仍只处理
 fzoom 开启这一支，避免给默认关闭的用户改动初始 viewport 行为*/
 if(localStorage.getItem("fzoom") == "true"){
@@ -773,6 +775,106 @@ for(x in s){
 e.style[x]=s[x];
 }
 }
+
+/*================ 播放页操作条视觉统一（v1，2026-11-29）================
+统一 watch 页 ytproMainDivE 内 7 按钮的图标栅格（24×24 viewBox、墨迹约 20×20、
+stroke 1.8 round cap/join）、标签（12px / 16px 行高 / weight 500）、热区
+（min 48×48，padding 撑开，不用 flex gap）、项间距（8px，margin 实现）与
+容器（边距 12px / 圆角 12px，对齐现有面板行）。层级只靠容器底色：下载为实底
+主操作，其余幽灵底；图标一律 24px，字号一律 12px。
+- 回退：ytpro_ab_legacy="1" → pkc() 走旧 sty() + 旧 innerHTML 分支（原样保留）。
+- 老 WebView（minSdk 21 ≈ Chromium 37）安全：无 CSS 变量/grid/gap/clamp/let/
+  const/箭头函数；仅 flex(-webkit-)/flex-wrap/百分比/属性选择器/内联 SVG。
+  图标描边用 currentColor，跟随按钮前景色（含主操作反色），Chromium 37 支持。
+- 行为零改动：本模块只产出 DOM 结构与样式，点击回调全部沿用原函数。
+- 窄屏（<360px）靠 flex-wrap 整项换行 + 窄档间距微调，标签 nowrap 防截断。
+*/
+function ytproAbLegacy(){
+  return localStorage.getItem("ytpro_ab_legacy") == "1";
+}
+
+/*7 个 stroke 图标（inner path/rect，经 ytproAbIcon 包成 24×24 svg）。画中画
+矩形下边沿与外框留 3px 间距不重叠；下载沿用原 downBtn 几何（下划线 rect 为
+实心，是它的标识性墨迹）。*/
+var YTPRO_AB_INNER={
+fav:'<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>',
+down:'<path d="M16.59 9H15V4a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5H7.41a1 1 0 0 0-.7 1.7l4.59 4.59a1 1 0 0 0 1.42 0l4.59-4.59a1 1 0 0 0-.72-1.7Z"/><rect x="5" y="17.2" width="14" height="1.8" rx="0.9" fill="currentColor" stroke="none"/>',
+link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98"/><path d="M15.41 6.51l-6.82 3.98"/>',
+pip:'<rect x="2.5" y="4.5" width="19" height="15" rx="2"/><rect x="12" y="12" width="7" height="4.5" rx="1"/>',
+open:'<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/>',
+crop:'<path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/>'
+};
+
+function ytproAbIcon(inner){
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+inner+'</svg>';
+}
+
+/*静态样式表：注入一次，判重。所有视觉令牌的唯一来源（图标 24px 在此锁定）。*/
+function ytproAbStyle(){
+  if(document.getElementById("ytproAbStyle")){ return; }
+  var ghost=isD?"rgba(255,255,255,.10)":"rgba(0,0,0,.06)";
+  var solid=isD?"rgba(255,255,255,.92)":"rgba(0,0,0,.92)";
+  var solidFg=isD?"#000":"#fff";
+  var st=document.createElement("style");
+  st.id="ytproAbStyle";
+  st.textContent=
+    "#ytproMainDivE .ytpro-ab{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:6px 12px;padding:8px;border-radius:12px;box-sizing:border-box;overflow:hidden;}"
+    +".ytpro-ab-btn{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;min-height:48px;min-width:48px;padding:0 16px;margin:0 8px 8px 0;border-radius:24px;box-sizing:border-box;background:"+ghost+";color:"+c+";font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;cursor:pointer;-webkit-flex-shrink:0;flex-shrink:0;-webkit-tap-highlight-color:transparent;}"
+    +".ytpro-ab-btn svg{display:block;width:24px;height:24px;}"
+    +".ytpro-ab-btn span{margin-left:6px;}"
+    +".ytpro-ab-btn:active{opacity:.7;}"
+    +".ytpro-ab-primary{background:"+solid+";color:"+solidFg+";}"
+    +"#ytproMainDivE[data-ab=\"narrow\"] .ytpro-ab{margin:6px;padding:6px;}"
+    +"#ytproMainDivE[data-ab=\"narrow\"] .ytpro-ab-btn{padding:0 12px;margin:0 6px 6px 0;}";
+  document.head.appendChild(st);
+}
+
+/*操作条项构建：icon 常量键（YTPRO_AB_INNER.*）、可见标签、aria-label 全语义、主操作实底。*/
+function ytproAbItem(inner,label,aria,primary){
+  var b=document.createElement("div");
+  b.className="ytpro-ab-btn"+(primary?" ytpro-ab-primary":"");
+  b.setAttribute("role","button");
+  if(aria){ b.setAttribute("aria-label",aria); }
+  b.innerHTML=ytproAbIcon(inner)+'<span>'+label+'</span>';
+  return b;
+}
+
+/*宽度分档：<360 窄档（间距收紧），>=600 宽档（预留），其余标准。随 resize /
+orientationchange 重算（Chromium 37 安全），绑定一次。*/
+function ytproAbSyncCols(){
+  var bar=document.getElementById("ytproMainDivE");
+  if(!bar){ return; }
+  var w=window.innerWidth||document.documentElement.clientWidth||0;
+  bar.setAttribute("data-ab", w<360 ? "narrow" : (w>=600 ? "wide" : "std"));
+}
+function ytproAbBindCols(){
+  if(window.__ytproAbColsBound){ return; }
+  window.__ytproAbColsBound=true;
+  window.addEventListener("resize",ytproAbSyncCols,false);
+  window.addEventListener("orientationchange",ytproAbSyncCols,false);
+}
+
+/*新模板下的收藏态文案与画面比例文案（aspectMode 逻辑不动，只换展示）。*/
+function ytproAbAspectText(){
+  var m=aspectMode();
+  return "比例："+(m==="fill"?"填充":(m==="crop"?"裁剪":"适应"));
+}
+/*收藏按钮点击后的重绘模板：新样式目标走 stroke 图标（状态只靠标签区分，图标
+族不混用）；旧目标（Shorts 页 ysHeart，无 ytpro-ab-btn 类）走原 fill 模板。*/
+function ytproAbHeartHTML(x,hearted){
+  if(x && String(x.className||"").indexOf("ytpro-ab-btn")>-1){
+    return ytproAbIcon(YTPRO_AB_INNER.fav)+'<span>'+(hearted?"已收藏":"收藏")+'</span>';
+  }
+  var inShorts=window.location.href.indexOf('youtube.com/shorts')>-1;
+  var fc=inShorts?"#fff":c;
+  var h=inShorts?"":('<span style="margin-left:8px">'+(hearted?"已收藏":"收藏")+'<span>');
+  var pd=hearted
+    ?"M13.35 20.13c-.76.69-1.93.69-2.69-.01l-.11-.1C5.3 15.27 1.87 12.16 2 8.28c.06-1.7.93-3.33 2.34-4.29 2.64-1.8 5.9-.96 7.66 1.1 1.76-2.06 5.02-2.91 7.66-1.1 1.41.96 2.28 2.59 2.34 4.29.14 3.88-3.3 6.99-8.55 11.76l-.1.09z"
+    :"M19.66 3.99c-2.64-1.8-5.9-.96-7.66 1.1-1.76-2.06-5.02-2.91-7.66-1.1-1.4.96-2.28 2.58-2.34 4.29-.14 3.88 3.3 6.99 8.55 11.76l.1.09c.76.69 1.93.69 2.69-.01l.11-.1c5.25-4.76 8.68-7.87 8.55-11.75-.06-1.7-.94-3.32-2.34-4.28zM12.1 18.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z";
+  return '<svg xmlns="http://www.w3.org/2000/svg" height="24" width="24" viewBox="0 0 24 24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="'+fc+'" d="'+pd+'"/></svg>'+h;
+}
+
 
 
 /*Get Codecs*/
@@ -2089,19 +2191,31 @@ width:100%;display:block;min-height:50px;
 insertAfter(document.getElementsByClassName('slim-video-action-bar-actions')[0],ytproMainDivA);
 
 var ytproMainDiv=document.createElement("div");
+if(ytproAbLegacy()){
 ytproMainDiv.setAttribute("style",`
 width:100%;display:flex;flex-wrap:wrap;align-items:center;
 justify-content:flex-start;padding:5px 10px;box-sizing:border-box;
 `);
+}else{
+ytproAbStyle();
+ytproAbBindCols();
+ytproAbSyncCols();
+ytproMainDiv.className="ytpro-ab";
+}
 ytproMainDivA.appendChild(ytproMainDiv);
 
 /*Heart Button*/
-var ytproFavElem=document.createElement("div");
+var ytproFavElem;
+if(ytproAbLegacy()){
+ytproFavElem=document.createElement("div");
 sty(ytproFavElem);
 if(!isHeart()){
 ytproFavElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="${c}" d="M19.66 3.99c-2.64-1.8-5.9-.96-7.66 1.1-1.76-2.06-5.02-2.91-7.66-1.1-1.4.96-2.28 2.58-2.34 4.29-.14 3.88 3.3 6.99 8.55 11.76l.1.09c.76.69 1.93.69 2.69-.01l.11-.1c5.25-4.76 8.68-7.87 8.55-11.75-.06-1.7-.94-3.32-2.34-4.28zM12.1 18.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg><span style="margin-left:8px">收藏<span>`;
 }else{
 ytproFavElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="${c}" d="M13.35 20.13c-.76.69-1.93.69-2.69-.01l-.11-.1C5.3 15.27 1.87 12.16 2 8.28c.06-1.7.93-3.33 2.34-4.29 2.64-1.8 5.9-.96 7.66 1.1 1.76-2.06 5.02-2.91 7.66-1.1 1.41.96 2.28 2.59 2.34 4.29.14 3.88-3.3 6.99-8.55 11.76l-.1.09z"/></svg><span style="margin-left:8px">已收藏<span>`;
+}
+}else{
+ytproFavElem=ytproAbItem(YTPRO_AB_INNER.fav,isHeart()?"已收藏":"收藏","收藏 / 取消收藏");
 }
 ytproMainDiv.appendChild(ytproFavElem);
 ytproFavElem.addEventListener("click",()=>{ytProHeart(ytproFavElem);});
@@ -2164,9 +2278,14 @@ function ytproBindBuiltinDownload(entry){
 }
 
 /*Download Button*/
-var ytproDownVidElem=document.createElement("div");
+var ytproDownVidElem;
+if(ytproAbLegacy()){
+ytproDownVidElem=document.createElement("div");
 sty(ytproDownVidElem);
 ytproDownVidElem.innerHTML=`${downBtn.replace('width="18"','width="24"').replace('height="18"','height="24"')}<span style="margin-left:2px">下载<span>`;
+}else{
+ytproDownVidElem=ytproAbItem(YTPRO_AB_INNER.down,"下载","下载视频（长按内置 SABR 面板）",true);
+}
 ytproMainDiv.appendChild(ytproDownVidElem);
 ytproDownVidElem.addEventListener("click",
 function(){
@@ -2204,9 +2323,14 @@ function ytproShareText(){
 }
 
 /*Copy Link Button*/
-var ytproCopyVidElem=document.createElement("div");
+var ytproCopyVidElem;
+if(ytproAbLegacy()){
+ytproCopyVidElem=document.createElement("div");
 sty(ytproCopyVidElem);
 ytproCopyVidElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path fill="${c}" d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg><span style="margin-left:2px">复制链接<span>`;
+}else{
+ytproCopyVidElem=ytproAbItem(YTPRO_AB_INNER.link,"复制链接","复制链接（含标题）");
+}
 ytproMainDiv.appendChild(ytproCopyVidElem);
 ytproCopyVidElem.addEventListener("click",
 function(){
@@ -2226,9 +2350,14 @@ try{
 });
 
 /*Share Button*/
-var ytproShareVidElem=document.createElement("div");
+var ytproShareVidElem;
+if(ytproAbLegacy()){
+ytproShareVidElem=document.createElement("div");
 sty(ytproShareVidElem);
 ytproShareVidElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path fill="${c}" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg><span style="margin-left:2px">分享<span>`;
+}else{
+ytproShareVidElem=ytproAbItem(YTPRO_AB_INNER.share,"分享","分享视频");
+}
 ytproMainDiv.appendChild(ytproShareVidElem);
 ytproShareVidElem.addEventListener("click",
 function(){
@@ -2238,9 +2367,14 @@ try{
 });
 
 /*PIP Button*/
-var ytproPIPVidElem=document.createElement("div");
+var ytproPIPVidElem;
+if(ytproAbLegacy()){
+ytproPIPVidElem=document.createElement("div");
 sty(ytproPIPVidElem);
 ytproPIPVidElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="22" viewBox="0 0 24 24" width="22"><path fill="${c}" d="M18 7h-6c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V8c0-.55-.45-1-1-1zm3-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98V5c0-1.1-.9-2-2-2zm-1 16.01H4c-.55 0-1-.45-1-1V5.98c0-.55.45-1 1-1h16c.55 0 1 .45 1 1v12.03c0 .55-.45 1-1 1z"/></svg><span style="margin-left:8px">画中画<span>`;
+}else{
+ytproPIPVidElem=ytproAbItem(YTPRO_AB_INNER.pip,"画中画","进入画中画");
+}
 ytproMainDiv.appendChild(ytproPIPVidElem);
 ytproPIPVidElem.addEventListener("click",
 function(){
@@ -2248,9 +2382,15 @@ PIPlayer(true);
 });
 
 /*Open in Browser Button*/
-var ytproOpenVidElem=document.createElement("div");
+var ytproOpenVidElem;
+if(ytproAbLegacy()){
+ytproOpenVidElem=document.createElement("div");
 sty(ytproOpenVidElem);
 ytproOpenVidElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="22" viewBox="0 0 24 24" width="22"><path fill="${c}" d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg><span style="margin-left:8px">在浏览器中打开<span>`;
+}else{
+/*标签短词化为「浏览器」：7 字在项宽内放不下是换行截断根因之一，完整语义放 aria-label。*/
+ytproOpenVidElem=ytproAbItem(YTPRO_AB_INNER.open,"浏览器","在浏览器中打开");
+}
 ytproMainDiv.appendChild(ytproOpenVidElem);
 ytproOpenVidElem.addEventListener("click",
 function(){
@@ -2262,10 +2402,15 @@ if(v){ v.pause(); }
 Android.oplink(u);
 });
 /*Aspect Ratio Button*/
-var ytproAspectElem=document.createElement("div");
+var ytproAspectElem;
+if(ytproAbLegacy()){
+ytproAspectElem=document.createElement("div");
 sty(ytproAspectElem);
-ytproAspectElem.id="ytproAspectBtn";
 ytproAspectElem.innerHTML=aspectLabel();
+}else{
+ytproAspectElem=ytproAbItem(YTPRO_AB_INNER.crop,ytproAbAspectText(),"画面比例（点击切换）");
+}
+ytproAspectElem.id="ytproAspectBtn";
 ytproMainDiv.appendChild(ytproAspectElem);
 ytproAspectElem.addEventListener("click",cycleAspect);
 
@@ -2518,25 +2663,22 @@ title:ytplayer.config.args.raw_player_response?.videoDetails?.title.replaceAll("
 
 
 
-var g="16";
-var h=`<span style="margin-left:8px">收藏<span>`;
-(window.location.href.indexOf('youtube.com/shorts') > -1) ? h=``:h=`<span style="margin-left:8px">收藏<span>`;
-(window.location.href.indexOf('youtube.com/shorts') > -1) ? g="24" : g="24" ;
-
-
+/*2026-11-29 视觉统一：旧 g/h 标签拼装变量随 innerHTML 收敛到 ytproAbHeartHTML 一并移除
+（新样式按钮与 Shorts 旧目标的模板均由该函数产出，此处不再有拼装逻辑）。*/
 
 if(localStorage.getItem("hearts")?.indexOf(vid) > -1){
 var j=JSON.parse(localStorage.getItem("hearts") || "{}");
 delete j[vid];
 localStorage.setItem("hearts",JSON.stringify(j));
-x.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="${g}" height="${g}" fill="${(window.location.href.indexOf('youtube.com/shorts') > -1) ? "#fff" : c }" viewBox="0 0 24 24">
-<path d="M0 0h24v24H0V0z" fill="none"/><path fill="${(window.location.href.indexOf('youtube.com/shorts') > -1) ? "#fff" : c }" d="M19.66 3.99c-2.64-1.8-5.9-.96-7.66 1.1-1.76-2.06-5.02-2.91-7.66-1.1-1.4.96-2.28 2.58-2.34 4.29-.14 3.88 3.3 6.99 8.55 11.76l.1.09c.76.69 1.93.69 2.69-.01l.11-.1c5.25-4.76 8.68-7.87 8.55-11.75-.06-1.7-.94-3.32-2.34-4.28zM12.1 18.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg>${h}`;
+/*重绘收敛到 ytproAbHeartHTML：新样式按钮（ytpro-ab-btn 类）走统一 stroke 模板，
+旧目标（Shorts 页 ysHeart）走原 fill 模板。此处为「已收藏 → 取消」，即未收藏态。*/
+x.innerHTML=ytproAbHeartHTML(x,false);
 }else{
 var j=JSON.parse(localStorage.getItem("hearts") || "{}");
 j[vid]=vDetails;
 localStorage.setItem("hearts",JSON.stringify(j));
-if(window.location.href.indexOf('youtube.com/shorts') < 0){ h=`<span style="margin-left:8px">已收藏<span>`; }
-x.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="${g}" height="${g}" viewBox="0 0 24 24" ><path d="M0 0h24v24H0V0z" fill="none"/><path fill="${(window.location.href.indexOf('youtube.com/shorts') > -1) ? "#fff" : c }" d="M13.35 20.13c-.76.69-1.93.69-2.69-.01l-.11-.1C5.3 15.27 1.87 12.16 2 8.28c.06-1.7.93-3.33 2.34-4.29 2.64-1.8 5.9-.96 7.66 1.1 1.76-2.06 5.02-2.91 7.66-1.1 1.41.96 2.28 2.59 2.34 4.29.14 3.88-3.3 6.99-8.55 11.76l-.1.09z"/></svg>${h}`;
+/*同上，此处为「未收藏 → 已收藏」。*/
+x.innerHTML=ytproAbHeartHTML(x,true);
 }
 
 }
@@ -3426,7 +3568,13 @@ function aspectLabel(){
 
 function updateAspectButton(){
   var b=document.getElementById("ytproAspectBtn");
-  if(b){ b.innerHTML=aspectLabel(); }
+  if(!b){ return; }
+  /*新样式按钮走统一模板（含「比例：X」短词化），旧目标（legacy）走原 aspectLabel。*/
+  if(String(b.className||"").indexOf("ytpro-ab-btn")>-1){
+    b.innerHTML=ytproAbIcon(YTPRO_AB_INNER.crop)+'<span>'+ytproAbAspectText()+'</span>';
+  }else{
+    b.innerHTML=aspectLabel();
+  }
 }
 
 

@@ -40,6 +40,20 @@ function extractFn(name) {
   }
   return null;
 }
+/* 提取顶层 var 对象字面量语句（按花括号配平到分号；值内字符串不含花括号，配平安全）。
+   2026-11-29 视觉统一：ytProHeart 重绘收敛到 ytproAbHeartHTML，桩需一并注入
+   YTPRO_AB_INNER / ytproAbIcon。 */
+function extractVar(name) {
+  var marker = "var " + name + "={";
+  var i = src.indexOf(marker);
+  if (i < 0) { return null; }
+  var d = 0, j = src.indexOf("{", i);
+  for (var k = j; k < src.length; k++) {
+    if (src[k] === "{") { d++; }
+    else if (src[k] === "}") { d--; if (d === 0) { return src.slice(i, src.indexOf(";", k) + 1); } }
+  }
+  return null;
+}
 
 /* 提取匿名 IIFE（media gesture）：marker 是紧邻 IIFE 的注释，取其后的 "(function(){"，按花括号配平 */
 function extractIife(marker) {
@@ -502,13 +516,19 @@ function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   /* ================= 8. 自定义收藏（心动模式） ================= */
   var heartSrc = extractFn("ytProHeart");
   var remHeartSrc = extractFn("remHeart");
-  pass("自定义收藏：ytProHeart/remHeart 存在", !!heartSrc && !!remHeartSrc);
-  if (heartSrc && remHeartSrc) {
+  /* 2026-11-29 视觉统一：ytProHeart 重绘走 ytproAbHeartHTML，依赖 YTPRO_AB_INNER /
+     ytproAbIcon，桩内一并注入，保持抽取式测试与真实源码一致。 */
+  var abInnerSrc = extractVar("YTPRO_AB_INNER");
+  var abIconSrc = extractFn("ytproAbIcon");
+  var abHeartSrc = extractFn("ytproAbHeartHTML");
+  pass("自定义收藏：ytProHeart/remHeart 存在",
+    !!heartSrc && !!remHeartSrc && !!abInnerSrc && !!abIconSrc && !!abHeartSrc);
+  if (heartSrc && remHeartSrc && abInnerSrc && abIconSrc && abHeartSrc) {
     /* 2026-11-29 作用域修复：ytProHeart 在 if 块外（全局），ytproCurrentTitle 在块内，
        Chrome 79+ 块内函数声明不提升，跨作用域调用会抛 ReferenceError（真机复现：收藏失效）。
        因此 ytProHeart 改为内联读标题，不再引用 ytproCurrentTitle。这里不再注入该函数，
        让测试能真实反映跨作用域问题。titleClass 用于构造「仅某类标题容器」的桩。 */
-    function runHeart(store, title, times, titleClass) {
+    function runHeart(store, title, times, titleClass, btnClass) {
       var canvas = {
         style: {},
         getContext: function () { return { drawImage: function () {} }; },
@@ -524,8 +544,9 @@ function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
         }
       };
       var win = { location: { search: "?v=abc123", pathname: "/watch", href: "https://m.youtube.com/watch?v=abc123" } };
-      var fn = new Function("document", "window", "localStorage", "c", heartSrc + "\nreturn ytProHeart;");
-      var btn = { innerHTML: "" };
+      var fn = new Function("document", "window", "localStorage", "c",
+        abInnerSrc + abIconSrc + abHeartSrc + heartSrc + "\nreturn ytProHeart;");
+      var btn = { innerHTML: "", className: btnClass || "" };
       for (var i = 0; i < times; i++) { fn(doc, win, store, "#fff")(btn); }
       return btn;
     }
@@ -569,6 +590,28 @@ function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
     var afterRem = JSON.parse(rStore.getItem("hearts"));
     pass("自定义收藏：从收藏列表移除单项且保留其他项",
       removed === 1 && !afterRem.abc123 && !!afterRem.keep, JSON.stringify(afterRem));
+
+    /* 2026-11-29 视觉统一回归：新样式按钮（ytpro-ab-btn 类）点击后走统一
+       stroke 模板（currentColor + 标签区分状态）；旧目标（无该类，如 Shorts）
+       仍走原 fill 模板。 */
+    var hStore4 = ls({});
+    var btn4 = runHeart(hStore4, "Title", 1, null, "ytpro-ab-btn");
+    pass("自定义收藏：新样式按钮点击后渲染统一 stroke 模板 + 已收藏",
+      btn4.innerHTML.indexOf('stroke="currentColor"') > -1 &&
+      btn4.innerHTML.indexOf(">已收藏<") > -1 &&
+      btn4.innerHTML.indexOf("margin-left") < 0,
+      btn4.innerHTML.slice(0, 120));
+    var btn5 = runHeart(hStore4, "Title", 1, null, "ytpro-ab-btn");
+    pass("自定义收藏：新样式按钮再次点击取消（标签回到收藏，模板不变）",
+      btn5.innerHTML.indexOf('stroke="currentColor"') > -1 &&
+      btn5.innerHTML.indexOf(">收藏<") > -1 &&
+      btn5.innerHTML.indexOf("已收藏") < 0,
+      btn5.innerHTML.slice(0, 120));
+    var btn6 = runHeart(ls({}), "Title", 1, null, "");
+    pass("自定义收藏：旧目标（无新类）仍走原 fill 模板 + margin-left 标签",
+      btn6.innerHTML.indexOf('fill="#fff"') > -1 &&
+      btn6.innerHTML.indexOf("margin-left:8px") > -1,
+      btn6.innerHTML.slice(0, 120));
   }
 
   /* ============ 8b. isPlaying 状态上报（现代 WebView HOME→PiP 修复） ============ */
