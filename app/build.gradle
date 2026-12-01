@@ -17,8 +17,8 @@ android {
         applicationId "com.google.android.youtube.pro"
         minSdkVersion 21
         targetSdkVersion 35
-        versionCode 25
-        versionName "4.22"
+        versionCode 26
+        versionName "4.23"
     }
 
     signingConfigs {

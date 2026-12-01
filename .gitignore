@@ -76,4 +76,17 @@ claude.md
 *.session.md
 /tools/browser-sim
 /docs
-/docs
+demo.md
+
+# ---- 审查/评估产物（AI 会话生成，不入库）----
+# uploads/ 是审查时用的 script.js 副本；audit/ 是配套验证脚本与结果；
+# YTPRO_design_review.md 是审查报告。三者都是会话产物，不进版本库。
+/uploads
+/audit
+YTPRO_design_review.md
+
+# ---- 临时调试探针 ----
+# scripts/test/ 下以点开头的一次性探针（如 .probe.js），正式测试用 *.test.js
+scripts/test/.*.js
+.github/copilot-instructions.md
+参考项目技术栈与体验评估.md
