@@ -1,8 +1,8 @@
 /*****YTPRO*******
 Author: Prateek Chaubey
-Version: 4.20
+Version: 4.23
 URI: https://github.com/prateek-chaubey/YTPRO
-Last Updated On: 25 Oct , 2026
+Last Updated On: 1 Dec , 2026
 */
 
 
@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.22";
+var YTProVer="4.23";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -80,8 +80,14 @@ if(localStorage.getItem("ytpro_cleanShare") == null){localStorage.setItem("ytpro
 if(localStorage.getItem("ytpro_noAutoplay") == null){localStorage.setItem("ytpro_noAutoplay","true");}
 if(localStorage.getItem("ytpro_lite") == null){localStorage.setItem("ytpro_lite","false");}
 if(localStorage.getItem("ytpro_hideStyles") == null){localStorage.setItem("ytpro_hideStyles","{}");}
+/*SponsorBlock 分类跳过（docs/design/SB分类跳过.md）：JSON 对象，默认空对象=全部开启（现状）*/
+if(localStorage.getItem("ytpro_sbCats") == null){localStorage.setItem("ytpro_sbCats","{}");}
 if(localStorage.getItem("ytpro_seekSwipe") == null){localStorage.setItem("ytpro_seekSwipe","false");}
 if(localStorage.getItem("ytpro_mediaGestures") == null){localStorage.setItem("ytpro_mediaGestures","true");}
+/*定时停止播放（docs/design/定时停止播放.md）：档位 off/10/15/20/30/45/60/end，默认关*/
+if(localStorage.getItem("ytpro_sleepTimer") == null){localStorage.setItem("ytpro_sleepTimer","off");}
+/*全屏锁定（docs/design/全屏锁定.md）：锁胶囊显隐开关，默认显示；锁定状态本身不落存储（每视频重置）*/
+if(localStorage.getItem("ytpro_lockBtn") == null){localStorage.setItem("ytpro_lockBtn","true");}
 /*播放页操作条视觉统一（2026-11-29）：'' = 新版生效（默认）；"1" = 回退旧样式。*/
 if(localStorage.getItem("ytpro_ab_legacy") == null){localStorage.setItem("ytpro_ab_legacy","");}
 /*viewport 统一走 ytproApplyViewport()（已判空 + 缓存 meta）；启动时仍只处理
@@ -320,7 +326,7 @@ disallowed_types.push('vp8');
 if (localStorage['VP9'] === 'false') {
 disallowed_types.push('vp9', 'vp09');
 }
-if (localStorage['AV1'] === 'true') {
+if (localStorage['AV1'] === 'false') {
 disallowed_types.push('av01', 'av99');
 }
 if (localStorage['Opus'] === 'false') {
@@ -568,6 +574,29 @@ compactDisplay: "short",
 
 
 
+/*SponsorBlock 分类跳过（docs/design/SB分类跳过.md）：
+按类别分别控制是否自动跳过。sTime[x] 仍是 [start,end]，附加 .cat 存 category 字段；
+s2[0]/s2[1] 语义不变，只在画绿条与跳过判断两处读 s2.cat。
+默认全部开启 = 现状；键缺失/解析失败/类别未列出 一律视为开启，保证默认行为不变。*/
+var YTPRO_SB_CATEGORIES=[
+  {key:"sponsor",label:"赞助"},
+  {key:"selfpromo",label:"自我推广"},
+  {key:"interaction",label:"互动提醒"},
+  {key:"intro",label:"片头"},
+  {key:"outro",label:"片尾"},
+  {key:"preview",label:"预览"},
+  {key:"music_offtopic",label:"音乐视频非音乐段"},
+  {key:"filler",label:"填充内容"}
+];
+
+/*类别是否启用：只有配置里明确写成 false 才关闭；未列出/缺字段/未知类别一律放行*/
+function ytproSbCatEnabled(cat){
+  var cfg=null;
+  try{ cfg=JSON.parse(localStorage.getItem("ytpro_sbCats")||"null"); }catch(e){ cfg=null; }
+  if(!cfg || typeof cfg !== "object"){ return true; }
+  return cfg[cat] !== false;
+}
+
 /*Skips the bad part :)*/
 async function skipSponsor(){
 var sDiv=document.createElement("div");
@@ -581,6 +610,8 @@ if(isNaN(dur)) return;
 for(var x in sTime){
 var s1=document.createElement("div");
 var s2=sTime[x];
+/*分类被关闭的段不画绿条（docs/design/SB分类跳过.md）*/
+if(!ytproSbCatEnabled(s2.cat)){ continue; }
 s1.setAttribute("style",`height:3px;width:${(100/dur) * (s2[1]-s2[0])}%;background:#0f8;position:absolute;z-index:9;left:${(100/dur) * s2[0]}%;`)
 sDiv.appendChild(s1);
 }
@@ -647,6 +678,8 @@ return response.json();
 }).then(jsonObject => {
 for(var x in jsonObject){
 var time=jsonObject[x].segment;
+/*附带 category 供分类过滤；老响应缺字段时为 undefined，谓词按「放行」处理*/
+try{ time.cat=jsonObject[x].category; }catch(e){}
 sTime.push(time);
 }
 }).catch(error => {});
@@ -663,7 +696,8 @@ var cur=player.currentTime;
 for(var x in sTime){
 var s2=sTime[x];
 if(Math.floor(cur) == Math.floor(s2[0])){
-if(localStorage.getItem("autoSpn") == "true"){
+/*主开关开 且 该段类别未被关闭 才跳（docs/design/SB分类跳过.md）*/
+if(localStorage.getItem("autoSpn") == "true" && ytproSbCatEnabled(s2.cat)){
 player.currentTime=s2[1];
 addSkipper(s2[0]);
 }
@@ -783,9 +817,12 @@ stroke 1.8 round cap/join）、标签（12px / 16px 行高 / weight 500）、热
 容器（边距 12px / 圆角 12px，对齐现有面板行）。层级只靠容器底色：下载为实底
 主操作，其余幽灵底；图标一律 24px，字号一律 12px。
 - 回退：ytpro_ab_legacy="1" → pkc() 走旧 sty() + 旧 innerHTML 分支（原样保留）。
-- 老 WebView（minSdk 21 ≈ Chromium 37）安全：无 CSS 变量/grid/gap/clamp/let/
-  const/箭头函数；仅 flex(-webkit-)/flex-wrap/百分比/属性选择器/内联 SVG。
-  图标描边用 currentColor，跟随按钮前景色（含主操作反色），Chromium 37 支持。
+- 兼容性（2026-12-01 修正）：本模块自身只用 flex(-webkit-)/flex-wrap/百分比/
+  属性选择器/内联 SVG，未用 CSS 变量/grid/gap/clamp。但「minSdk 21 ≈ Chromium 37
+  安全」的说法不成立——整个脚本已依赖 Navigation API（Chrome/WebView 102+）、
+  String.replaceAll（85+）、CSS :has()（105+）、fetch/Response、TextEncoder 等；
+  且 minSdk 21 不等于固定 Chromium 37，WebView 可由 Play 独立更新。此处仅声明
+  本模块不额外抬高门槛，不代表脚本整体兼容 Chromium 37。
 - 行为零改动：本模块只产出 DOM 结构与样式，点击回调全部沿用原函数。
 - 窄屏（<360px）靠 flex-wrap 整项换行 + 窄档间距微调，标签 nowrap 防截断。
 */
@@ -824,24 +861,38 @@ function ytproAbStyle(){
     +".ytpro-ab-btn svg{display:block;width:24px;height:24px;}"
     +".ytpro-ab-btn span{margin-left:6px;}"
     +".ytpro-ab-btn:active{opacity:.7;}"
+    /*键盘焦点可见（2026-12-01）：操作条可 Tab 到达，焦点不能只有颜色变化。*/
+    +".ytpro-ab-btn:focus{outline:2px solid "+c+";outline-offset:2px;}"
     +".ytpro-ab-primary{background:"+solid+";color:"+solidFg+";}"
     +"#ytproMainDivE[data-ab=\"narrow\"] .ytpro-ab{margin:6px;padding:6px;}"
     +"#ytproMainDivE[data-ab=\"narrow\"] .ytpro-ab-btn{padding:0 12px;margin:0 6px 6px 0;}";
   document.head.appendChild(st);
 }
 
-/*操作条项构建：icon 常量键（YTPRO_AB_INNER.*）、可见标签、aria-label 全语义、主操作实底。*/
+/*操作条项构建：icon 常量键（YTPRO_AB_INNER.*）、可见标签、aria-label 全语义、主操作实底。
+2026-12-01：补 tabindex 与 Enter/Space 键处理，使 7 个操作项可键盘操作。*/
 function ytproAbItem(inner,label,aria,primary){
   var b=document.createElement("div");
   b.className="ytpro-ab-btn"+(primary?" ytpro-ab-primary":"");
   b.setAttribute("role","button");
+  b.setAttribute("tabindex","0");
   if(aria){ b.setAttribute("aria-label",aria); }
   b.innerHTML=ytproAbIcon(inner)+'<span>'+label+'</span>';
+  b.addEventListener("keydown",function(e){
+    var k=e.key;
+    var code=e.keyCode||e.which;
+    var isEnter=(k==="Enter" || code===13);
+    var isSpace=(k===" " || k==="Spacebar" || code===32);
+    if(isEnter || isSpace){
+      e.preventDefault(); /*阻止 Space 触发页面滚动*/
+      try{ b.click(); }catch(err){}
+    }
+  });
   return b;
 }
 
 /*宽度分档：<360 窄档（间距收紧），>=600 宽档（预留），其余标准。随 resize /
-orientationchange 重算（Chromium 37 安全），绑定一次。*/
+orientationchange 重算，绑定一次。*/
 function ytproAbSyncCols(){
   var bar=document.getElementById("ytproMainDivE");
   if(!bar){ return; }
@@ -1095,6 +1146,7 @@ ytpSetI.innerHTML+=`<br><b style='font-size:18px' >YT PRO Settings</b>
 <div>倍速按钮 <span data-action="sttCnf" data-value="ytproSpeedBtn" style="${sttCnf(0,0,"ytproSpeedBtn")}" ><b style="${sttCnf(0,1,"ytproSpeedBtn")}"></b></span></div>
 <div>长按调速 <span data-action="sttCnf" data-value="holdSpeed" style="${sttCnf(0,0,"holdSpeed")}" ><b style="${sttCnf(0,1,"holdSpeed")}"></b></span></div>
 <div>长按速度值 <span data-action="holdSpeedVal" style="position:absolute;right:10px;height:auto;width:auto;min-width:56px;padding:2px 12px;border-radius:14px;background:${isD ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.08)"};color:${isD ? "#fff" : "#151515"};font-size:1.1rem;font-weight:600;text-align:center;">${holdSpeedValue()}x</span></div>
+<div>定时停止 <span data-action="sleepTimerVal" style="position:absolute;right:10px;height:auto;width:auto;min-width:56px;padding:2px 12px;border-radius:14px;background:${isD ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.08)"};color:${isD ? "#fff" : "#151515"};font-size:1.1rem;font-weight:600;text-align:center;">${ytproSleepLabel()}</span></div>
 <div>亮度/音量竖滑 <span data-action="sttCnf" data-value="ytpro_mediaGestures" style="${sttCnf(0,0,"ytpro_mediaGestures")}" ><b style="${sttCnf(0,1,"ytpro_mediaGestures")}"></b></span></div>
 <br>
 <!-- 内容过滤 -->
@@ -1119,7 +1171,19 @@ ytpSetI.innerHTML+=`<br><b style='font-size:18px' >YT PRO Settings</b>
 <br>
 <!-- 高级 -->
 <div>全屏横滑跳转 <span data-action="sttCnf" data-value="ytpro_seekSwipe" style="${sttCnf(0,0,"ytpro_seekSwipe")}" ><b style="${sttCnf(0,1,"ytpro_seekSwipe")}"></b></span></div>
+<div>全屏锁定按钮 <span data-action="sttCnf" data-value="ytpro_lockBtn" style="${sttCnf(0,0,"ytpro_lockBtn")}" ><b style="${sttCnf(0,1,"ytpro_lockBtn")}"></b></span></div>
 <div>自动跳过赞助片段 <span data-action="sttCnf" data-value="autoSpn" style="${sttCnf(0,0,"autoSpn")}" ><b style="${sttCnf(0,1,"autoSpn")}"></b></span></div>
+<br>
+<!-- SB 类别（docs/design/SB分类跳过.md）：分节样式沿用面板现有的 br + 注释，不设可见标题行 -->
+<div>赞助 <span data-action="ytproSbCat" data-value="sponsor" style="background:${ytproSbCatState("sponsor",0)};" ><b style="${ytproSbCatState("sponsor",1)}"></b></span></div>
+<div>自我推广 <span data-action="ytproSbCat" data-value="selfpromo" style="background:${ytproSbCatState("selfpromo",0)};" ><b style="${ytproSbCatState("selfpromo",1)}"></b></span></div>
+<div>互动提醒 <span data-action="ytproSbCat" data-value="interaction" style="background:${ytproSbCatState("interaction",0)};" ><b style="${ytproSbCatState("interaction",1)}"></b></span></div>
+<div>片头 <span data-action="ytproSbCat" data-value="intro" style="background:${ytproSbCatState("intro",0)};" ><b style="${ytproSbCatState("intro",1)}"></b></span></div>
+<div>片尾 <span data-action="ytproSbCat" data-value="outro" style="background:${ytproSbCatState("outro",0)};" ><b style="${ytproSbCatState("outro",1)}"></b></span></div>
+<div>预览 <span data-action="ytproSbCat" data-value="preview" style="background:${ytproSbCatState("preview",0)};" ><b style="${ytproSbCatState("preview",1)}"></b></span></div>
+<div>音乐视频非音乐段 <span data-action="ytproSbCat" data-value="music_offtopic" style="background:${ytproSbCatState("music_offtopic",0)};" ><b style="${ytproSbCatState("music_offtopic",1)}"></b></span></div>
+<div>填充内容 <span data-action="ytproSbCat" data-value="filler" style="background:${ytproSbCatState("filler",0)};" ><b style="${ytproSbCatState("filler",1)}"></b></span></div>
+<br>
 <div>小窗手势 <span data-action="sttCnf" data-value="gesM" style="${sttCnf(0,0,"gesM")}" ><b style="${sttCnf(0,1,"gesM")}"></b></span></div>
 <div>后台播放 <span data-action="sttCnf" data-value="bgplay" style="${sttCnf(0,0,"bgplay")}" ><b style="${sttCnf(0,1,"bgplay")}" ></b></span></div> 
 <div>开发者模式 <span data-action="sttCnf" data-value="devMode" style="${sttCnf(0,0,"devMode")}" ><b style="${sttCnf(0,1,"devMode")}"></b></span></div>
@@ -1193,6 +1257,14 @@ var actionsList={
     localStorage.setItem("holdSpeedValue",String(next));
     el.textContent=next+"x";
   },
+  sleepTimerVal:(el)=>{
+    var i=YTPRO_SLEEP_STEPS.indexOf(ytproSleepGear());
+    if(i<0){ i=0; }
+    var next=YTPRO_SLEEP_STEPS[(i+1)%YTPRO_SLEEP_STEPS.length];
+    localStorage.setItem("ytpro_sleepTimer",next);
+    ytproSleepArm();
+    el.textContent=ytproSleepLabel();
+  },
   issues:()=>{
     Android.oplink('https://github.com/prateek-chaubey/YTPRO/issues');
   },
@@ -1217,18 +1289,20 @@ var actionsList={
     el.children[0].style.background=ytproHideStyleState(key,1);
     if(ytproHideStyleState(key,1).indexOf("left:2px") > -1){ el.children[0].style.left="2px"; el.children[0].style.right="auto"; }
     else{ el.children[0].style.right="2px"; el.children[0].style.left="auto"; }
+  },
+  ytproSbCat:(el,key)=>{
+    ytproToggleSbCat(key);
+    el.style.background=ytproSbCatState(key,0);
+    el.children[0].style.background=ytproSbCatState(key,1);
+    if(ytproSbCatState(key,1).indexOf("left:2px") > -1){ el.children[0].style.left="2px"; el.children[0].style.right="auto"; }
+    else{ el.children[0].style.right="2px"; el.children[0].style.left="auto"; }
   }
 }
 
 //buttons and switches
 ytpSetI.querySelectorAll("[data-action]").forEach(button =>{
   button.addEventListener("click",()=>{
-    
-    if(button.dataset.action== "sttCnf"){
     actionsList[button.dataset.action](button,button.dataset.value);
-    }else{
-    actionsList[button.dataset.action](button);
-    }
   })
 });
 
@@ -1359,6 +1433,16 @@ if(localStorage.getItem("ytproSpeedBtn") == "false"){
 ytproRemoveSpeedPill();
 }else{
 injectSpeedControls();
+}
+}
+
+if(z == "ytpro_lockBtn"){
+/*off: unlock immediately and drop the lock pill; on: pkc() re-creates it
+within 250ms, and pkc also covers the case where nothing else mutates*/
+if(localStorage.getItem("ytpro_lockBtn") == "false"){
+ytproLockOff();
+var ytproLp=document.getElementById("ytproLockPill");
+if(ytproLp){ ytproLp.remove(); }
 }
 }
 
@@ -1875,6 +1959,10 @@ document.body.addEventListener('touchcancel', e => {
 }, { capture:true, passive:true });
 })();
 
+/*Navigation API 能力检测（2026-12-01）：旧 WebView 无 window.navigation，
+直接 addEventListener 会抛 ReferenceError 并中断其后全部初始化。缺失时跳过本
+监听，路由兜底由 popstate / yt-navigate-finish 承担。*/
+if(window.navigation && typeof window.navigation.addEventListener === "function"){
 navigation.addEventListener("navigate", e => {
 if(e.destination.url.indexOf("watch") > -1 || e.destination.url.indexOf("shorts") > -1){
   dislikes="...";
@@ -1884,6 +1972,7 @@ checkSponsors(e.destination.url);
 // 路由跳转时重新评估齿轮显隐，确保任何页面都不渲染注入齿轮
 addSettingsTab();
 });
+}
 
 /*默认关闭自动播放下一个：watch 页加载后若原生开关为开则点一次关闭。
 本页会话内用户手动打开后不再干预（__ytproNoAutoplayDone 去抖）。
@@ -1909,6 +1998,256 @@ function ytproNoAutoplay(){
   if(on){ try{ b.click(); }catch(e){} }
 }
 
+/*===== 全屏锁定（docs/design/全屏锁定.md）=====
+全屏观看时一键锁屏防误触：单击锁胶囊上锁（拦截层吞全部触摸），长按胶囊 800ms 解锁。
+锁定是一次性意图，不落 localStorage（每视频重置）；显隐由 ytpro_lockBtn 控制（默认显示）。
+z-index 注意：addSkipper 用的 99999999999999 超出 32 位上限会被钳制，这里用显式
+安全值——拦截层 2147483000，胶囊 2147483600（高于拦截层，保证锁定的胶囊可点可长按）。
+实现顺序遵循设计文档第 8 节：解锁保底（长按 + 自动解锁路径）先于拦截层接入验证。*/
+var YTPRO_LOCK_HOLD_MS=800;
+var YTPRO_LOCK_MOVE_TOL=12;
+window.__ytproLocked=false;
+
+/*锁 SVG 两态：开锁（未锁，可上锁）与闭锁（已锁，长按解锁）。内联、白描边、与
+现有注入按钮（下载/心形）同风格；胶囊为 44px 圆形触控目标。*/
+function ytproLockSvg(locked){
+  if(locked){
+    return '<svg xmlns="http://www.w3.org/2000/svg" height="22" viewBox="0 0 24 24" width="22" fill="#fff"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/></svg>';
+  }
+  return '<svg xmlns="http://www.w3.org/2000/svg" height="22" viewBox="0 0 24 24" width="22" fill="#fff"><path d="M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z"/></svg>';
+}
+function ytproLockSyncPill(){
+  var p=document.getElementById("ytproLockPill");
+  if(p){
+    p.innerHTML=ytproLockSvg(window.__ytproLocked);
+    p.setAttribute("aria-label", window.__ytproLocked ? "全屏已锁定：长按解锁" : "全屏锁定：单击上锁，长按解锁");
+  }
+}
+/*拦截层：position:fixed 盖全屏，capture 阶段吞掉一切触摸/点击（锁定本意）。
+必须挂到当前全屏元素内：全屏模式下浏览器只渲染全屏元素的子树，挂 document.body
+会不可见（2026-11-30 模拟器实测）。胶囊 z-index 更高所以不受影响。*/
+function ytproLockLayerOn(){
+  if(document.getElementById("ytproLockLayer")){ return; }
+  var l=document.createElement("div");
+  l.id="ytproLockLayer";
+  /*inset 改为四边显式声明（2026-12-01）：老 WebView 不支持 inset 简写。*/
+  l.setAttribute("style","position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;background:transparent;");
+  var swallow=function(e){ e.stopImmediatePropagation(); try{ e.preventDefault(); }catch(err){} };
+  /*事件面补 Pointer Events 与 wheel（2026-12-01）：YouTube 控件可能走 pointer
+   通道，只吞 touch/鼠标会漏。返回键是原生层事件，不受 DOM 影响，故不吞键盘。*/
+  ["touchstart","touchmove","touchend","touchcancel","pointerdown","pointerup","pointermove","pointercancel","wheel","click","contextmenu","mousedown","mouseup","dblclick"].forEach(function(ev){
+    l.addEventListener(ev,swallow,true);
+  });
+  (document.fullscreenElement || document.webkitFullscreenElement || document.body).appendChild(l);
+}
+function ytproLockOn(){
+  window.__ytproLocked=true;
+  ytproLockLayerOn();
+  ytproLockSyncPill();
+}
+function ytproLockOff(){
+  window.__ytproLocked=false;
+  var l=document.getElementById("ytproLockLayer");
+  if(l){ l.remove(); }
+  ytproLockSyncPill();
+}
+/*胶囊单击切换锁定（开↔关）；长按 800ms 始终解锁（保底）。
+位移超阈值或二指取消本次点击；胶囊自身事件一律 stopPropagation，
+确保触点不会落到拦截层或播放器手势层（设计文档 5 节：一点双触发）。
+触屏的 touchend 已执行切换，随后浏览器补发的 click 必须用 suppressClick
+吞掉，否则同一次点击会切换两次（锁上又解开）。*/
+var ytproLockTimer=null;
+function ytproLockCancelHold(){
+  if(ytproLockTimer){ clearTimeout(ytproLockTimer); ytproLockTimer=null; }
+}
+function ytproLockToggle(){
+  if(window.__ytproLocked){ ytproLockOff(); }else{ ytproLockOn(); }
+}
+function ytproLockBindPill(p){
+  var startX=0,startY=0,suppressClick=false,moved=false;
+  p.addEventListener("touchstart",function(e){
+    e.stopPropagation();
+    suppressClick=false; moved=false;
+    if(e.touches.length !== 1){ ytproLockCancelHold(); suppressClick=true; return; }
+    var t=e.touches[0];
+    startX=t.pageX; startY=t.pageY;
+    ytproLockCancelHold();
+    ytproLockTimer=setTimeout(function(){
+      ytproLockTimer=null; suppressClick=true;
+      if(window.__ytproLocked){ ytproLockOff(); } /*长按解锁；未锁时静默吞掉本次点击*/
+    },YTPRO_LOCK_HOLD_MS);
+  },{passive:true});
+  p.addEventListener("touchmove",function(e){
+    e.stopPropagation();
+    if(e.touches.length !== 1){ ytproLockCancelHold(); suppressClick=true; return; }
+    var t=e.touches[0];
+    if(Math.hypot(t.pageX-startX,t.pageY-startY) > YTPRO_LOCK_MOVE_TOL){ moved=true; }
+  },{passive:true});
+  p.addEventListener("touchend",function(e){
+    e.stopPropagation();
+    ytproLockCancelHold();
+    if(suppressClick || moved){ suppressClick=true; return; } /*长按已解锁 / 拖动 / 二指：不再切换*/
+    ytproLockToggle();
+    suppressClick=true; /*吞掉浏览器随后补发的 click，避免二次切换*/
+  },{passive:true});
+  p.addEventListener("touchcancel",function(e){
+    e.stopPropagation();
+    suppressClick=true;
+    ytproLockCancelHold();
+  },{passive:true});
+  /*非触屏环境（桌面/CDP 只发 click）才用 click 作为切换入口；触屏补发的
+     click 由 suppressClick 吞掉。*/
+  p.addEventListener("click",function(e){
+    e.stopPropagation();
+    if(suppressClick){ suppressClick=false; return; }
+    ytproLockToggle();
+  });
+  p.addEventListener("contextmenu",function(e){
+    e.stopPropagation();
+    try{ e.preventDefault(); }catch(err){}
+  });
+  /*键盘可达（2026-12-01）：Enter/Space 触发切换，与鼠标/触摸一致；
+     Space 阻止默认滚动。长按解锁保底仅触屏可用，键盘不提供长按。*/
+  p.addEventListener("keydown",function(e){
+    var k=e.key;
+    var code=e.keyCode||e.which;
+    var isEnter=(k==="Enter" || code===13);
+    var isSpace=(k===" " || k==="Spacebar" || code===32);
+    if(isEnter || isSpace){
+      e.preventDefault();
+      e.stopPropagation();
+      ytproLockToggle();
+    }
+  });
+}
+/*pkc 轮询调用：维护胶囊显隐与拦截层兜底。显示条件：watch 页 + 全屏 + ytpro_lockBtn 开。
+非全屏胶囊隐藏（display:none，不移除 DOM）；锁定残留但条件不满足时强制解锁（设计
+文档 7 节兜底：watch/全屏/主动锁定三条件任一不满足即清理拦截层）。*/
+function ytproLockMaintain(){
+  var onBtn=(localStorage.getItem("ytpro_lockBtn") == "true");
+  var isWatch=(window.location.href.indexOf("youtube.com/watch") > -1);
+  var isFs=!!(document.fullscreenElement || document.webkitFullscreenElement);
+  var p=document.getElementById("ytproLockPill");
+  if(!onBtn){
+    ytproLockOff();
+    if(p){ p.remove(); }
+    return;
+  }
+  if(!isWatch || !isFs){
+    if(window.__ytproLocked){ ytproLockOff(); }
+    if(p){ p.style.display="none"; }
+    return;
+  }
+  /*实际全屏容器：#movie_player 嵌在原生控制条的层叠上下文内，胶囊挂在其下
+     会被控制条盖住（2026-11-30 模拟器实测，z-index 再高也无法穿透父级上下文）。
+     真正 fullscreenElement 是 #player-container-id，挂到它下面与原生控制条同级，
+     胶囊左上角定位不变。若页面形态不同则回退 #movie_player。*/
+  var fsEl=document.fullscreenElement || document.webkitFullscreenElement;
+  var player=fsEl || ytproPlayerEl();
+  if(!player){ return; }
+  if(p && (!p.isConnected || p.parentElement!==player)){ p.remove(); p=null; }
+  if(!p){
+    p=document.createElement("div");
+    p.id="ytproLockPill";
+    p.setAttribute("style","position:absolute;left:16px;top:16px;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);z-index:2147483600;pointer-events:auto;");
+    /*键盘/读屏可达（2026-12-01）：补 role/aria-label/tabindex，与操作条一致。*/
+    p.setAttribute("role","button");
+    p.setAttribute("tabindex","0");
+    p.setAttribute("aria-label","全屏锁定：单击上锁，长按解锁");
+    ytproLockBindPill(p);
+    /*焦点可见样式（2026-12-01）：只注入一次。*/
+    if(!document.getElementById("ytproLockStyle")){
+      var lst=document.createElement("style");
+      lst.id="ytproLockStyle";
+      lst.textContent="#ytproLockPill:focus{outline:2px solid #fff;outline-offset:2px;}";
+      (document.head||document.documentElement).appendChild(lst);
+    }
+    player.appendChild(p);
+  }
+  p.style.display="flex";
+  p.innerHTML=ytproLockSvg(window.__ytproLocked);
+}
+
+
+/*===== 定时停止播放（Sleep Timer，docs/design/定时停止播放.md）=====
+档位循环：关 → 10/15/20/30/45/60 分 → 本视频结束 → 关（沿用 YTXTube 档位阶梯）。
+定时是一次性意图：触发或手动切回「关」后档位归位，不延续到下个视频。
+- 分钟档：写入到期时间戳 ytpro_sleepTimerAt，1s 轮询到期则暂停。时间戳语义：
+  期间离开 watch 页再回来，剩余时间照算；到期时不在 watch 页或找不到视频元素，
+  则本轮跳过、下轮重试（静默）。
+- 本视频结束：给视频元素挂 ended（__ytproSleepEnd 防重复绑定，仿 bindSpeedWatch），
+  到 ended 时若原生自动连播为开则点一次关闭，选择器与 ytproNoAutoplay 同款
+  （双形态已核实）。*/
+var YTPRO_SLEEP_STEPS=["off","10","15","20","30","45","60","end"];
+function ytproSleepGear(){
+  var g=localStorage.getItem("ytpro_sleepTimer");
+  return YTPRO_SLEEP_STEPS.indexOf(g) > -1 ? g : "off";
+}
+function ytproSleepLabel(){
+  var g=ytproSleepGear();
+  return g=="off" ? "关" : (g=="end" ? "本视频结束" : g+"分");
+}
+function ytproSleepReset(){
+  localStorage.setItem("ytpro_sleepTimer","off");
+  localStorage.removeItem("ytpro_sleepTimerAt");
+}
+/*每次选定档位都重新起算：选 15 分即从点击那一刻起 15 分钟。*/
+function ytproSleepArm(){
+  var g=ytproSleepGear();
+  if(g=="off" || g=="end"){ localStorage.removeItem("ytpro_sleepTimerAt"); return; }
+  localStorage.setItem("ytpro_sleepTimerAt",String(Date.now()+parseInt(g,10)*60000));
+}
+function ytproSleepOnEnded(){
+  if(ytproSleepGear() != "end"){ return; }
+  ytproSleepReset();
+  var b=null;
+  try{
+    b=document.querySelector(".ytp-autonav-toggle-button")
+      ||document.querySelector("player-autonav-toggle button")
+      ||document.querySelector(".ytwAutonavToggleButtonHost");
+  }catch(e){}
+  if(b && b.isConnected){
+    /*属性名两种形态不同：桌面 aria-checked，mweb aria-pressed（与 ytproNoAutoplay 一致）*/
+    var on=(b.getAttribute("aria-pressed")=="true")||(b.getAttribute("aria-checked")=="true");
+    if(on){ try{ b.click(); }catch(e){} }
+  }
+  try{ Android.showToast("本视频结束：已停止"); }catch(e){}
+}
+function ytproSleepTick(){
+  var g=ytproSleepGear();
+  if(g=="off"){ return; }
+  if(window.location.pathname.indexOf("watch") < 0){ return; }
+  var video=document.querySelector(".video-stream");
+  if(g=="end"){
+    if(video && !video.__ytproSleepEnd){
+      video.__ytproSleepEnd=true;
+      video.addEventListener("ended",ytproSleepOnEnded);
+    }
+    return;
+  }
+  if(!video){ return; } /*到期但视频元素不在：静默重试下一轮*/
+  var at=parseInt(localStorage.getItem("ytpro_sleepTimerAt"),10);
+  if(isNaN(at) || Date.now() < at){ return; }
+  /*PiP 下 HTMLMediaElement.prototype.pause 被补丁抑制（pauseAllowed=false），
+  直接 video.pause() 不会暂停却会重置档位并提示，属假成功（2026-12-01）。
+  优先调用脚本启动时保存的原始 pause，确认 video.paused 后才重置档位并提示；
+  未暂停则保留档位，下一秒重试。*/
+  var paused=false;
+  try{
+    if(typeof originalPause==="function"){ originalPause.call(video); }
+    else{ video.pause(); }
+    paused=!!video.paused;
+  }catch(e){
+    try{ video.pause(); }catch(e2){}
+    paused=!!video.paused;
+  }
+  if(!paused){ return; }
+  ytproSleepReset();
+  try{ Android.showToast("定时停止：已暂停"); }catch(e){}
+}
+if(ytproSleepGear()=="off"){ localStorage.removeItem("ytpro_sleepTimerAt"); } /*清历史残留时间戳*/
+setInterval(ytproSleepTick,1000);
+
 /*首次加载（非 SPA 跳转）也尝试一次，控制条渲染晚于脚本执行*/
 setTimeout(ytproNoAutoplay, 800);
 
@@ -1930,6 +2269,7 @@ window.addEventListener("yt-navigate-finish", function(){
 });
 window.addEventListener("yt-navigate-start", function(){
   window.__ytproNoAutoplayDone=false; /*每个新页面会话重置干预标记*/
+  ytproLockOff(); /*换视频强制解锁：锁定不跨视频（docs/design/全屏锁定.md 5 节路径①）*/
 });
 
 
@@ -1966,6 +2306,8 @@ iwindow.trustedTypes.createPolicy('default', {createHTML: (string) => string,cre
 }
 }
 
+/*同上：iframe 内也做 Navigation API 能力检测，避免旧内核抛错中断注入链。*/
+if(iwindow.navigation && typeof iwindow.navigation.addEventListener === "function"){
 iwindow.navigation.addEventListener("navigate", e => {
 if(e.destination.url.indexOf("youtube.com") > -1){
 if(e.destination.url.indexOf("/watch") > -1 || e.destination.url.indexOf("/shorts") > -1){
@@ -1985,6 +2327,7 @@ window.location.href=e.destination.url;
 
 
 });
+}
 
 var script = doc.createElement("script");
 var scriptSource=`window.addEventListener('DOMContentLoaded', function() {
@@ -2158,12 +2501,71 @@ try{document.querySelectorAll('dislike-button-view-model')[0].children[0].childr
 /*THE 0NE AND 0NLY FUNCTION*/
 async function pkc(){
 
-if(window.location.href.indexOf("youtube.com/watch") > -1){
+/*Download handoff (2026-10-25，项目所有者指令)：第三方优先，内置面板绝不作为默认路径。
+- 装有 YTDLnis → 直接 ACTION_SEND 给它（检测依赖 manifest 新增的 <queries> 声明：
+  没有它 Android 11+ 的包可见性过滤会让 getPackageInfo 恒抛异常，默认路径失效）。
+- 没装 YTDLnis → 走既有 shareText 桥（通用 ACTION_SEND + createChooser），
+  由系统选择器让用户自选其他第三方下载器；choice 不持久化，每次可选。
+- 长按下载按钮（500ms，桌面端右键）→ 内置 SABR 面板（#download hash）：
+  保留入口但明确非默认。ytproBindBuiltinDownload 负责挂长按并吞掉长按后
+  紧随的 click（capture + stopImmediatePropagation），避免双触发。
+- 桥缺失（旧 APK）或抛错视为「无第三方」；chooser 桥也不可用时才回退内置
+  面板，保证按钮永不死路（AGENTS 5.5 降级要求）。
+2026-12-01：两个函数原定义在 watch 分支内，Shorts 分支调用时未定义会抛
+  TypeError。提升到 pkc() 顶部，watch 与 Shorts 两个分支共用。*/
+function ytproSendToDownloader(){
+  var u=window.location.href.replace("m.youtube.com","www.youtube.com");
+  var has=false;
+  try{
+    has=Android.hasThirdPartyDownloader();
+  }catch(err){ has=false; }
+  if(has){
+    try{
+      Android.sendToDownloader(u);
+      return;
+    }catch(err){}
+  }
+  try{
+    Android.shareText(u);
+    return;
+  }catch(err){}
+  window.location.hash="download";
+}
 
+/*长按下载按钮 → 内置 SABR 下载面板。挂在按钮元素上；长按触发后用
+  capture 阶段 click 监听吞掉本次点击，短按的 click 不受影响。*/
+function ytproBindBuiltinDownload(entry){
+  var timer=0, fired=false;
+  entry.addEventListener("touchstart",function(){
+    fired=false;
+    timer=setTimeout(function(){
+      timer=0; fired=true;
+      window.location.hash="download";
+    },500);
+  },{passive:true});
+  entry.addEventListener("touchend",function(){ if(timer){ clearTimeout(timer); timer=0; } },{passive:true});
+  entry.addEventListener("touchcancel",function(){ if(timer){ clearTimeout(timer); timer=0; } },{passive:true});
+  entry.addEventListener("click",function(e){
+    if(fired){
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      fired=false;
+    }
+  },{capture:true});
+  entry.addEventListener("contextmenu",function(e){
+    e.preventDefault();
+    window.location.hash="download";
+  });
+}
+
+if(window.location.href.indexOf("youtube.com/watch") > -1){
 
 try{
 ytproMountWatchDislikes(dislikes);
 }catch(e){}
+
+/*全屏锁胶囊显隐/兜底维护（docs/design/全屏锁定.md 7 节）*/
+try{ ytproLockMaintain(); }catch(e){}
 
 
 
@@ -2221,61 +2623,6 @@ ytproMainDiv.appendChild(ytproFavElem);
 ytproFavElem.addEventListener("click",()=>{ytProHeart(ytproFavElem);});
 
 
-
-/*Download handoff (2026-10-25，项目所有者指令)：第三方优先，内置面板绝不作为默认路径。
-- 装有 YTDLnis → 直接 ACTION_SEND 给它（检测依赖 manifest 新增的 <queries> 声明：
-  没有它 Android 11+ 的包可见性过滤会让 getPackageInfo 恒抛异常，默认路径失效）。
-- 没装 YTDLnis → 走既有 shareText 桥（通用 ACTION_SEND + createChooser），
-  由系统选择器让用户自选其他第三方下载器；choice 不持久化，每次可选。
-- 长按下载按钮（500ms，桌面端右键）→ 内置 SABR 面板（#download hash）：
-  保留入口但明确非默认。ytproBindBuiltinDownload 负责挂长按并吞掉长按后
-  紧随的 click（capture + stopImmediatePropagation），避免双触发。
-- 桥缺失（旧 APK）或抛错视为「无第三方」；chooser 桥也不可用时才回退内置
-  面板，保证按钮永不死路（AGENTS 5.5 降级要求）。*/
-function ytproSendToDownloader(){
-  var u=window.location.href.replace("m.youtube.com","www.youtube.com");
-  var has=false;
-  try{
-    has=Android.hasThirdPartyDownloader();
-  }catch(err){ has=false; }
-  if(has){
-    try{
-      Android.sendToDownloader(u);
-      return;
-    }catch(err){}
-  }
-  try{
-    Android.shareText(u);
-    return;
-  }catch(err){}
-  window.location.hash="download";
-}
-
-/*长按下载按钮 → 内置 SABR 下载面板。挂在按钮元素上；长按触发后用
-  capture 阶段 click 监听吞掉本次点击，短按的 click 不受影响。*/
-function ytproBindBuiltinDownload(entry){
-  var timer=0, fired=false;
-  entry.addEventListener("touchstart",function(){
-    fired=false;
-    timer=setTimeout(function(){
-      timer=0; fired=true;
-      window.location.hash="download";
-    },500);
-  },{passive:true});
-  entry.addEventListener("touchend",function(){ if(timer){ clearTimeout(timer); timer=0; } },{passive:true});
-  entry.addEventListener("touchcancel",function(){ if(timer){ clearTimeout(timer); timer=0; } },{passive:true});
-  entry.addEventListener("click",function(e){
-    if(fired){
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      fired=false;
-    }
-  },{capture:true});
-  entry.addEventListener("contextmenu",function(e){
-    e.preventDefault();
-    window.location.hash="download";
-  });
-}
 
 /*Download Button*/
 var ytproDownVidElem;
@@ -2498,6 +2845,8 @@ ytoldV=window.location.pathname;
 }else{
 /*Non-video pages must not keep any YTPro player controls around*/
 ytproRemoveSpeedControls();
+/*非 watch 页兜底：清锁胶囊与拦截层（docs/design/全屏锁定.md 5 节路径③）*/
+try{ ytproLockMaintain(); }catch(e){}
 }
 
 }
@@ -2844,6 +3193,8 @@ document.addEventListener("fullscreenchange",function(){
  if(!(document.fullscreenElement || document.webkitFullscreenElement)){
   isPIP=false;
   pauseAllowed=true;
+  /*退全屏强制解锁：拦截层不残留（docs/design/全屏锁定.md 5 节路径②）*/
+  ytproLockOff();
  }
  /*2026-10-25：进出全屏都重报方向并重放画面比例（自愈；也覆盖 webkit 前缀
  入口绕过 requestFullscreen 补丁的情况）*/
@@ -2999,7 +3350,10 @@ const url = (typeof input === 'string') ? input : input.url;
 if(url.includes("googleads.g.doubleclick.net") || url.includes("youtube.com/youtubei/v1/player/ad_break") || url.includes("youtube.com/pagead/adview") || url.includes("youtube.com/api/stats/ads")){
 
 //console.log("Blocked",url);
-return "";
+/*fetch 必须返回 Response（2026-12-01）：裸字符串会让调用方的 response.json()/
+clone() 抛错。返回 200 + 空 JSON 对象，保持「请求成功但无内容」的语义，
+调用方按 JSON 解析不会失败。*/
+return new Response('{}', {status:200, statusText:'OK', headers:{'Content-Type':'application/json'}});
 }else if(url.includes("youtube.com/youtubei/")){
 
 
@@ -3035,9 +3389,20 @@ delete data?.[0]?.playerResponse?.adBreakHeartbeatParams;
 
 const newBody = JSON.stringify(data);
 
-// Build new headers (update content-length + content-type)
+// Build new headers (update content-type + content-length)
 const newHeaders = new Headers(response.headers);
-newHeaders.set("content-length", String(newBody.length));
+/*HTTP Content-Length 是字节数而非字符数（2026-12-01）：中文 JSON 用
+newBody.length 会声明偏小。content-length 属 forbidden header，部分环境
+Headers.set 会被忽略或抛错，故失败时回退为删除该头。*/
+try{
+  if(typeof TextEncoder!=="undefined"){
+    newHeaders.set("content-length", String(new TextEncoder().encode(newBody).length));
+  }else{
+    newHeaders.delete("content-length");
+  }
+}catch(e){
+  try{ newHeaders.delete("content-length"); }catch(e2){}
+}
 newHeaders.set("content-type", "application/json");
 
 // Return modified Response
@@ -3103,18 +3468,30 @@ var snap=ytproLoadHomeSnapshot();
 if(snap!=null){
 ytproFreezeDbg("XHR replay cached home feed");
 var x=this;
-var needJson=(x.responseType==="json");
+/*responseType 归一：'' 等价 'text'。回放时按类型构造 response，避免
+arraybuffer/document 等类型拿到字符串（2026-12-01 合同修复）。*/
+var rt=(x.responseType==="")?"text":x.responseType;
 Object.defineProperty(x,"readyState",{configurable:true,get:function(){return 4;}});
 Object.defineProperty(x,"status",{configurable:true,get:function(){return 200;}});
 Object.defineProperty(x,"statusText",{configurable:true,get:function(){return "OK";}});
-Object.defineProperty(x,"responseText",{configurable:true,get:function(){return snap;}});
+Object.defineProperty(x,"responseText",{configurable:true,get:function(){ return (rt==="text")?snap:""; }});
 Object.defineProperty(x,"response",{configurable:true,get:function(){
-  if(needJson){ try{ return JSON.parse(snap); }catch(e){ return snap; } }
+  if(rt==="json"){ try{ return JSON.parse(snap); }catch(e){ return snap; } }
+  if(rt==="arraybuffer"){
+    try{
+      if(typeof TextEncoder!=="undefined"){
+        var u8=new TextEncoder().encode(snap);
+        return u8.buffer.slice(u8.byteOffset, u8.byteOffset+u8.byteLength);
+      }
+    }catch(e){}
+    return snap;
+  }
+  /*document / blob / 未知类型：静默降级为字符串，不抛错中断调用方*/
   return snap;
 }});
-if(x.onreadystatechange){ try{ x.onreadystatechange.call(x); }catch(e){} }
-if(x.onload){ try{ x.onload.call(x); }catch(e){} }
-if(x.onloadend){ try{ x.onloadend.call(x); }catch(e){} }
+/*只通过事件派发触发一次（2026-12-01）：onreadystatechange / onload /
+onloadend 属性处理器由 dispatchEvent 触发，不再手动调用，否则同一回调会
+执行两次。*/
 try{ x.dispatchEvent(new Event("readystatechange")); }catch(e){}
 try{ x.dispatchEvent(new Event("load")); }catch(e){}
 try{ x.dispatchEvent(new Event("loadend")); }catch(e){}
@@ -3486,7 +3863,9 @@ function ytproApplyLite(){
 
 /*4 组内容隐藏开关（ytpro_hideStyles 存 JSON 对象）。与 Hide Shorts 独立：
 Hide Shorts 是 DOM remove，这里是 CSS display:none。选择器取 m.youtube.com 移动端
-渲染器；:has() 在老 WebView 不支持时整条规则被忽略，不影响其他规则（CSS 容错）。*/
+渲染器。2026-12-01：含 :has() 的规则必须与普通选择器拆成两条独立规则——
+旧引擎不支持 :has() 时，同一逗号选择器列表会整条失效，连带普通选择器一起
+失效，而不是只忽略 :has() 部分。*/
 var YTPRO_HIDE_STYLES={
   "hide-related-videos":{
     label:"隐藏相关视频",
@@ -3498,11 +3877,11 @@ var YTPRO_HIDE_STYLES={
   },
   "hide-community-posts":{
     label:"隐藏社区帖",
-    css:"ytm-post-renderer,ytm-backstage-post-thread-renderer,ytm-rich-section-renderer:has(ytm-post-renderer){display:none!important}"
+    css:"ytm-post-renderer,ytm-backstage-post-thread-renderer{display:none!important}\nytm-rich-section-renderer:has(ytm-post-renderer){display:none!important}"
   },
   "hide-mix-playlist":{
     label:"隐藏 Mixes 播放列表",
-    css:"ytm-compact-radio-renderer,ytm-compact-playlist-renderer,ytm-rich-item-renderer:has(ytm-compact-playlist-renderer){display:none!important}"
+    css:"ytm-compact-radio-renderer,ytm-compact-playlist-renderer{display:none!important}\nytm-rich-item-renderer:has(ytm-compact-playlist-renderer){display:none!important}"
   }
 };
 
@@ -3542,6 +3921,44 @@ function ytproToggleHideStyle(k){
   cfg[k]=!cfg[k];
   localStorage.setItem("ytpro_hideStyles",JSON.stringify(cfg));
   ytproHideStylesApply();
+}
+
+/*SB 分类开关的胶囊样式（docs/design/SB分类跳过.md）：part 0=轨道, 1=圆点，
+配色与 ytproHideStyleState 完全一致，避免面板内出现两种开关样式。*/
+function ytproSbCatState(k,part){
+  var on=ytproSbCatEnabled(k);
+  if(isD){
+    var s=["#000","#717171","#fff"];
+  }else{
+    var s=["#fff","#909090","#151515"];
+  }
+  if(part==1){ /*圆点：开=靠右，关=靠左。返回完整声明串，供模板 style="..." 与下方 style 赋值共用*/
+    return on?("background:"+s[0]+";right:2px;left:auto;"):("background:"+s[0]+";left:2px;right:auto;");
+  }
+  /*轨道：只返回颜色值。面板模板会放进 style="background:<值>;"，
+  而点击处理里是 el.style.background=<值>——只有裸颜色两种用法都成立。
+  （早期返回 "background:<值>;" 整串，会被 style.background 静默忽略，导致轨道不刷新。）*/
+  return on?s[2]:s[1];
+}
+
+function ytproToggleSbCat(k){
+  if(!YTPRO_SB_CATEGORIES){ return; }
+  var known=false;
+  for(var i=0;i<YTPRO_SB_CATEGORIES.length;i++){ if(YTPRO_SB_CATEGORIES[i].key===k){ known=true; break; } }
+  if(!known){ return; }
+  var cfg={};
+  try{ cfg=JSON.parse(localStorage.getItem("ytpro_sbCats")||"{}")||{}; }catch(e){ cfg={}; }
+  /*ytproSbCatEnabled 语义是「非 false 即开」，这里取反也要走同一谓词*/
+  cfg[k]=!ytproSbCatEnabled(k);
+  localStorage.setItem("ytpro_sbCats",JSON.stringify(cfg));
+  ytproSbCatApply();
+}
+
+/*切换类别后绿条不会自动重画（skipSponsor 只在 #sDiv 不存在时才追加），
+必须主动移除，让下一次 ontimeupdate 按新配置重画。*/
+function ytproSbCatApply(){
+  var d=document.getElementById("sDiv");
+  if(d){ d.remove(); }
 }
 
 function applyAspect(){
@@ -3646,10 +4063,12 @@ addSettingsTab();
 
 
 /* 2026-11-08 issue #133：元数据未就绪时不锁方向（null），
-   只在确实知道横竖屏时才上报，避免平板横屏盒子误判。 */
+   只在确实知道横竖屏时才上报，避免平板横屏盒子误判。
+   2026-12-01：非全屏不主动上报方向——普通播放页会误触发原生方向逻辑；
+   全屏内的自愈由 ytproSyncFullscreen 在导航/全屏事件/loadedmetadata 承担。*/
 try{
   var ytproStrict=ytproFullscreenIsPortraitStrict();
-  if(ytproStrict !== null){
+  if(ytproStrict !== null && (document.fullscreenElement || document.webkitFullscreenElement)){
     Android.fullScreen(ytproStrict);
   }
 }
@@ -3754,6 +4173,10 @@ function ytproFabsSync(){
   var fs=!!(document.fullscreenElement||document.webkitFullscreenElement);
   if(!fs){ if(host && host.parentNode){ host.remove(); } return; }
   injectMoreVidButton();
+  /*injectMoreVidButton 会创建 host，必须重新读取（2026-12-01）：首次全屏时
+  上面读到的 host 为 null，直接写 host.style 会抛 TypeError。*/
+  host=document.getElementById("ytproFullFabs");
+  if(!host){ return; }
   var player=ytproPlayerEl();
   var hide=!!(player && player.classList && player.classList.contains("ytp-autohide"));
   host.style.visibility=hide?"hidden":"visible";

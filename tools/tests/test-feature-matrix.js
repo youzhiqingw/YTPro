@@ -281,23 +281,31 @@ function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   /* ================= 3. SponsorBlock（自动跳过赞助片段） ================= */
   var sponSrc = extractFn("checkSponsors");
+  /*2026-12-01：checkSponsors 新增类别过滤依赖 ytproSbCatEnabled，测试注入真实实现*/
+  var sbCatSrc = extractFn("ytproSbCatEnabled");
   pass("跳过赞助：checkSponsors 存在", !!sponSrc);
   if (sponSrc) {
-    async function runSponsor(autoOn, atTime) {
+    async function runSponsor(autoOn, atTime, cats, segs) {
       var fetched = null, skipped = 0, banners = [];
       var player = { currentTime: atTime, duration: 300, ontimeupdate: null };
+      var resp = segs || [{ segment: [10, 20] }, { segment: [40, 50] }];
       var fetchStub = function (u) {
         fetched = u;
-        return Promise.resolve({ json: function () { return Promise.resolve([{ segment: [10, 20] }, { segment: [40, 50] }]); } });
+        return Promise.resolve({ json: function () { return Promise.resolve(resp); } });
       };
-      var api = new Function("fetch", "URL", "waitForElement", "skipSponsor", "addSkipper", "localStorage", "sTime",
+      var initial = { autoSpn: autoOn ? "true" : "false" };
+      if (cats) { initial["ytpro_sbCats"] = JSON.stringify(cats); }
+      var lsApi = ls(initial);
+      var sbCatFn = new Function("localStorage", sbCatSrc + "\nreturn ytproSbCatEnabled;")(lsApi);
+      var api = new Function("fetch", "URL", "waitForElement", "skipSponsor", "addSkipper", "localStorage", "sTime", "ytproSbCatEnabled",
         sponSrc + "\nreturn { run: checkSponsors, segs: function () { return sTime; } };")(
         fetchStub, URL,
         function () { return Promise.resolve(player); },
         function () { skipped++; },
         function (t) { banners.push(t); },
-        ls({ autoSpn: autoOn ? "true" : "false" }),
-        []);
+        lsApi,
+        [],
+        sbCatFn);
       await api.run("https://m.youtube.com/watch?v=abc12345678");
       if (player.ontimeupdate) { player.ontimeupdate(); }
       return { url: fetched, segs: api.segs(), player: player, skipped: skipped, banners: banners };
@@ -311,6 +319,18 @@ function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
     var sOff = await runSponsor(false, 40);
     pass("跳过赞助：autoSpn=false 时不跳转、不提示",
       sOff.player.currentTime === 40 && sOff.banners.length === 0, "t=" + sOff.player.currentTime);
+    /*SB 分类跳过（docs/design/SB分类跳过.md）：API 缺 category 的段按「放行」处理*/
+    var sNoCat = await runSponsor(true, 10, { sponsor: false });
+    pass("SB 类别：类别配置对缺 category 的段不生效（仍跳）",
+      sNoCat.player.currentTime === 20, "t=" + sNoCat.player.currentTime);
+    var sCatOff = await runSponsor(true, 10, { sponsor: false },
+      [{ segment: [10, 20], category: "sponsor" }, { segment: [40, 50], category: "intro" }]);
+    pass("SB 类别：关闭的类别不跳",
+      sCatOff.player.currentTime === 10 && sCatOff.banners.length === 0, "t=" + sCatOff.player.currentTime);
+    var sCatOn = await runSponsor(true, 10, {},
+      [{ segment: [10, 20], category: "sponsor" }, { segment: [40, 50], category: "intro" }]);
+    pass("SB 类别：默认（未配置）全部照跳",
+      sCatOn.player.currentTime === 20 && sCatOn.banners.length === 1, "t=" + sCatOn.player.currentTime);
   }
 
   /* ================= 4. 最小化视频（minimize） ================= */
@@ -738,7 +758,9 @@ function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
       check({ VP9: "false" }, "video/mp4; codecs=vp09.00.10.08") === "");
     pass("编解码器：VP8=false 屏蔽 vp8", check({ VP8: "false" }, "video/webm; codecs=vp8") === "");
     pass("编解码器：H264=false 屏蔽 avc", check({ H264: "false" }, 'video/mp4; codecs="avc1"') === "");
-    pass("编解码器：AV1=true 屏蔽 av01", check({ AV1: "true" }, "video/mp4; codecs=av01.0.05M.08") === "");
+    /*2026-12-01 修正：AV1 与其他编码一致，仅 'false' 时屏蔽（原实现反向）。*/
+    pass("编解码器：AV1=true 放行 av01", check({ AV1: "true" }, "video/mp4; codecs=av01.0.05M.08") === "probably");
+    pass("编解码器：AV1=false 屏蔽 av01", check({ AV1: "false" }, "video/mp4; codecs=av01.0.05M.08") === "");
     pass("编解码器：Opus/Mp4a 开关生效",
       check({ Opus: "false" }, "audio/webm; codecs=opus") === "" &&
       check({ Mp4a: "false" }, "audio/mp4; codecs=mp4a.40.2") === "");

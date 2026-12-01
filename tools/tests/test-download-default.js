@@ -9,7 +9,9 @@ var fs = require("fs");
 var path = require("path");
 var src = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "script.js"), "utf8");
 var start = src.indexOf("function ytproSendToDownloader(){");
-var end = src.indexOf("/*Download Button*/", start);
+/*2026-12-01：两个下载助手已提升到 pkc() 顶部，用下一个函数定义作为切片终点，
+避免把 watch 分支后半段（含未闭合括号）一起切进来。*/
+var end = src.indexOf("function ytproBindBuiltinDownload(entry){", start);
 if (start < 0 || end < 0) { console.log("FAIL: 无法提取 ytproSendToDownloader"); process.exit(1); }
 var fnCode = src.slice(start, end);
 
