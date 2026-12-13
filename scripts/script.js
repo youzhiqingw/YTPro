@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.24";
+var YTProVer="4.25";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -38,11 +38,14 @@ let touchendY = 0;
 let initialDistance=null;
 let holdTimer=null;
 let holdActive=false;
+/*长按开始前的固定倍速快照。长按是「临时覆盖」，不写基础倍速；
+松开时恢复这个快照，而不是读到什么恢复什么。*/
+let holdBaseRate=null;
 let holdStartX=0;
 let holdStartY=0;
 const HOLD_SPEED_DEFAULT=2;
 const HOLD_SPEED_MAX=4;
-const HOLD_SPEED_MIN=0.25;
+const HOLD_SPEED_MIN=0.5;
 const HOLD_DELAY=500;
 const HOLD_MOVE_TOL=12;
 /*seek swipe（进度条触摸区扩展 / 最小横滑版本）阈值常量，真机调整*/
@@ -853,30 +856,26 @@ function ytproAbStyle(){
   if(document.getElementById("ytproAbStyle")){ return; }
   var p=ytproUiTokens();
   var ghost=p.ghost;
-  var solid=p.solid;
-  var solidFg=p.solidFg;
   var abText=p.text;
   var st=document.createElement("style");
   st.id="ytproAbStyle";
   st.textContent=
-    "#ytproMainDivE .ytpro-ab{display:-webkit-flex;display:flex;-webkit-flex-wrap:nowrap;flex-wrap:nowrap;margin:0;padding:4px 8px;border-radius:0;box-sizing:border-box;overflow:visible;width:100%;}"
-    +".ytpro-ab-btn{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;min-height:48px;min-width:48px;padding:0 16px;margin:0 8px 8px 0;border-radius:24px;box-sizing:border-box;background:"+ghost+";color:"+abText+";border:1px solid "+p.outline+";font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;cursor:pointer;-webkit-flex-shrink:0;flex-shrink:0;-webkit-tap-highlight-color:transparent;}"
+    "#ytproMainDivE .ytpro-ab{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:0;padding:4px 8px;border-radius:0;box-sizing:border-box;overflow:visible;width:100%;}"
+    +".ytpro-ab-btn{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-flex:1 1 auto;flex:1 1 auto;min-height:48px;min-width:88px;padding:0 12px;margin:0 6px 6px 0;border-radius:24px;box-sizing:border-box;background:"+ghost+";color:"+abText+";border:1px solid "+p.outline+";font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;}"
     +".ytpro-ab-btn svg{display:block;width:24px;height:24px;}"
     +".ytpro-ab-btn span{margin-left:6px;}"
     +".ytpro-ab-btn:active{opacity:.7;}"
     /*键盘焦点可见（2026-12-01）：操作条可 Tab 到达，焦点不能只有颜色变化。*/
-    +".ytpro-ab-btn:focus{outline:2px solid "+abText+";outline-offset:2px;}"
-    +".ytpro-ab-primary{background:"+solid+";color:"+solidFg+";}"
-    +"#ytproMainDivE[data-ab=\"narrow\"] .ytpro-ab{margin:0;padding:4px 6px;}"
-    +"#ytproMainDivE[data-ab=\"narrow\"] .ytpro-ab-btn{padding:0 12px;margin:0 6px 6px 0;}";
+    +".ytpro-ab-btn:focus{outline:2px solid "+abText+";outline-offset:2px;}";
   document.head.appendChild(st);
 }
 
-/*操作条项构建：icon 常量键（YTPRO_AB_INNER.*）、可见标签、aria-label 全语义、主操作实底。
-2026-12-01：补 tabindex 与 Enter/Space 键处理，使 7 个操作项可键盘操作。*/
-function ytproAbItem(inner,label,aria,primary){
+/*操作条项构建：icon 常量键（YTPRO_AB_INNER.*）、可见标签、aria-label 全语义。
+2026-12-01：补 tabindex 与 Enter/Space 键处理，使操作项可键盘操作。
+2026-12-13：去掉 primary 参数与实底样式——8 个按钮统一半透明底 + 描边。*/
+function ytproAbItem(inner,label,aria){
   var b=document.createElement("div");
-  b.className="ytpro-ab-btn"+(primary?" ytpro-ab-primary":"");
+  b.className="ytpro-ab-btn";
   b.setAttribute("role","button");
   b.setAttribute("tabindex","0");
   if(aria){ b.setAttribute("aria-label",aria); }
@@ -917,25 +916,19 @@ function ytproToggleSpeedFromBar(btn){
   strip.style.top=top+"px";
   YTProSpeed.updateLabel(YTProSpeed.current);
 }
-/*宽度分档：<360 窄档（间距收紧），>=600 宽档（预留），其余标准。随 resize /
-orientationchange 重算，绑定一次。*/
-function ytproAbSyncCols(){
-  var bar=document.getElementById("ytproMainDivE");
-  if(!bar){ return; }
-  var w=window.innerWidth||document.documentElement.clientWidth||0;
-  bar.setAttribute("data-ab", w<360 ? "narrow" : (w>=600 ? "wide" : "std"));
-}
-function ytproAbBindCols(){
-  if(window.__ytproAbColsBound){ return; }
-  window.__ytproAbColsBound=true;
-  window.addEventListener("resize",ytproAbSyncCols,false);
-  window.addEventListener("orientationchange",ytproAbSyncCols,false);
-}
+/*宽度分档已移除（2026-12-13）：操作条改为 flex-wrap 自适应换行，
+不按屏宽维护列数；原先的 narrow/std/wide 三档与 data-ab 属性一并删除。*/
 
-/*新模板下的收藏态文案与画面比例文案（aspectMode 逻辑不动，只换展示）。*/
+/*新模板下的收藏态文案与画面比例文案（aspectMode 逻辑不动，只换展示）。
+标签只留「适应/填充/裁剪」：带「比例：」前缀时单个按钮宽 124px，
+窄屏换行后每格被挤到 90px 以下会截断。完整语义放 aria-label。*/
 function ytproAbAspectText(){
   var m=aspectMode();
-  return "比例："+(m==="fill"?"填充":(m==="crop"?"裁剪":"适应"));
+  return (m==="fill"?"填充":(m==="crop"?"裁剪":"适应"));
+}
+function ytproAbAspectAria(){
+  var m=aspectMode();
+  return "画面比例："+(m==="fill"?"填充":(m==="crop"?"裁剪":"适应"))+"（点击切换）";
 }
 /*收藏按钮点击后的重绘模板：新样式目标走 stroke 图标（状态只靠标签区分，图标
 族不混用）；旧目标（Shorts 页 ysHeart，无 ytpro-ab-btn 类）走原 fill 模板。*/
@@ -1212,7 +1205,7 @@ var actionsList={
     sttCnf(button,action);
   },
   holdSpeedVal:(el)=>{
-    var vals=[1.5,2,2.5,3,3.5,4];
+    var vals=YTPRO_HOLD_STEPS;
     var i=vals.indexOf(holdSpeedValue());
     if(i<0){ i=vals.indexOf(HOLD_SPEED_DEFAULT); }
     if(i<0){ i=0; }
@@ -1642,19 +1635,32 @@ native slider, native speed menu) just writes video.playbackRate; the
 ratechange listener in bindSpeedWatch syncs YTProSpeed and the pill label
 back, so no entry point can drift out of step. Priority order:
 active hold gesture (temporary) > session rate > 1x on a new video.*/
-const YTPRO_SPEED_PRESETS=[0.5,0.75,0.9,1,1.25,1.5,1.75,2,4,8];
+const YTPRO_SPEED_PRESETS=[0.5,0.75,1,1.25,1.5,1.75,2,2.5,3,4];
+/*长按倍速的循环档位，取自 YTPRO_SPEED_PRESETS 的子集，上限与之对齐。
+2026-12-13：原先长按是 1.5/2/2.5/3/3.5/4 的独立数组，面板无 2.5/3/3.5，
+原生滑杆上限又被 extraSpeed() 改到 10，三处档位互不重合。现在统一走这张表。*/
+const YTPRO_HOLD_STEPS=[1.5,2,2.5,3,4];
 var YTProSpeed={
   current:1,
   videoId:null,
   set:function(rate){
     this.current=rate;
     var v=document.querySelector(".video-stream");
-    if(v){ try{ v.playbackRate=rate; }catch(err){} }
+    /*长按期间不直接写 playbackRate：此刻生效的是临时倍速，
+    写下去会把长按的加速效果抹掉。只更新恢复目标，松手时再生效。
+    否则用户在长按中从全屏 FAB 改了固定倍速，长按效果会当场失效。*/
+    if(!holdActive){
+      if(v){ try{ v.playbackRate=rate; }catch(err){} }
+    }else{
+      /*长按期间用户显式选定的新固定倍速，应当成为松手后的恢复目标。*/
+      holdBaseRate=rate;
+    }
     try{
       var s=document.getElementById("slider");
       if(s){ s.value=String(rate); }
     }catch(err){}
-    this.updateLabel(rate);
+    /*长按期间不要刷标签：当前生效的是临时倍速，刷标签会显示成固定值。*/
+    if(!holdActive){ this.updateLabel(rate); }
   },
   updateLabel:function(rate){
     var r=(typeof rate=="number")?rate:this.current;
@@ -1723,10 +1729,14 @@ function startHold(){
   holdTimer=null;
   var video=document.getElementsByClassName('video-stream')[0];
   if(!video) return;
+  /*基础倍速快照：主流播放器（Video Speed Controller、SpeedUp、BiliSail）
+  都是「按下时记录当时的固定倍速，松开恢复它」。这里显式快照，
+  不依赖 YTProSpeed.current 在长按期间不被改写。*/
+  holdBaseRate = (typeof YTProSpeed.current==="number") ? YTProSpeed.current : (video.playbackRate||1);
   holdActive = true;
   try{ video.playbackRate = holdSpeedValue(); }catch(err){}
-  /*长按期间 ratechange 被 holdActive 挡住、不会刷药丸标签，这里主动刷一次。
-  否则按住 2x 时药丸仍显示长按前的速度，看上去像两个倍速功能在打架（2026-09-29）。*/
+  /*长按期间 ratechange 被 holdActive 挡住、不会刷标签，这里主动刷一次。
+  否则按住 2x 时标签仍显示长按前的速度，看上去像两个倍速功能在打架。*/
   YTProSpeed.updateLabel(holdSpeedValue());
 }
 
@@ -1736,11 +1746,20 @@ function cancelHold(){
 
 function releaseHold(){
   cancelHold();
-  if(holdActive){
-    var video=document.getElementsByClassName('video-stream')[0];
-    if(video){ try{ video.playbackRate = YTProSpeed.current; }catch(err){} }
-    holdActive=false;
-  }
+  if(!holdActive){ return; }
+  var video=document.getElementsByClassName('video-stream')[0];
+  /*恢复顺序（2026-12-13 修正）：先清 holdActive，再写 playbackRate。
+  原顺序是先写后清，若浏览器同步派发 ratechange，该事件会在 holdActive
+  仍为 true 时被丢弃，导致标签停在临时值上（视觉上就是「两个倍速在打架」）。
+  先清后写，ratechange 就能正常回写标签。
+  同时不管 ratechange 是否派发，都主动调用
+  updateLabel 一次，不依赖事件时序。*/
+  holdActive = false;
+  var base = holdBaseRate;
+  holdBaseRate = null;
+  if(typeof base!=="number"){ base = YTProSpeed.current; }
+  if(video){ try{ video.playbackRate = base; }catch(err){} }
+  YTProSpeed.updateLabel(base);
 }
 
 document.body.addEventListener('touchstart', e => {
@@ -1769,6 +1788,16 @@ document.body.addEventListener('touchend', e => {
 document.body.addEventListener('touchcancel', e => {
   releaseHold();
 }, { capture:true, passive:true });
+
+/*取消场景兜底（2026-12-13）：长按是临时覆盖，若页签隐藏、窗口失焦、
+切换视频时仍处长按态，会卡在临时倍速上。这三种情况一律恢复基础倍速。
+不依赖 touchend：系统弹窗、通知栏下拉、来电都可能吞掉 touchend。*/
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState!=='visible'){ releaseHold(); }
+}, false);
+window.addEventListener('blur', function(){ releaseHold(); }, false);
+/*切源：watch 页内换视频时也要先退出长按态。*/
+document.addEventListener('yt-navigate-start', function(){ releaseHold(); }, false);
 
 /*seek swipe（进度条触摸区扩展，最小横滑版）：全屏 + 单指 + 起点在视频/控制条背景上 +
 holdActive 为假。横向位移超 SEEK_SWIPE_LOCK 且横向占优才锁定，touchend 才 seek（钳制
@@ -2586,22 +2615,102 @@ try{ ytproLockMaintain(); }catch(e){}
 
 
 
-/*Check If Element Already Exists*/
-if(document.getElementById("ytproMainDivE") == null){
+/*YouTube 原生弹层/面板是否打开（评论、简介、分享菜单、登录提示等）。
 
+实测到的真实形态（2026-12-13，Pixel_9 / Android 17）：
 
+| 形态 | 标签 | 定位 | 关键属性 |
+|---|---|---|---|
+| 简介/评论面板 | ytm-engagement-panel | fixed, z-index:4 | 无 role/aria-modal、无 scrim |
+| 底部弹层 | bottom-sheet-container | fixed | 打开时自身高度为 0，靠子元素 ytw-scrim 铺满 |
+| 登录提示 | dialog.dialog | 内联 | aria-modal=true，有实际高度 |
 
-var ytproMainDivA=document.createElement("div");
-ytproMainDivA.setAttribute("id","ytproMainDivE");
-ytproMainDivA.setAttribute("style",`
-position:relative;left:auto;right:auto;bottom:auto;top:auto;width:100%;height:56px;
-z-index:2147483000;display:none;background:${ytproUiTokens().bg};
-box-shadow:0 1px 0 ${ytproUiTokens().outline};overflow-x:auto;overflow-y:hidden;
-`);
-document.body.appendChild(ytproMainDivA);
+三种形态没有任何共同属性，逐个列选择器必然再漏（前两次已经踩过）。
+因此判据改为按「实质行为」：任何【fixed/absolute 定位】且【覆盖到操作条所在
+区域】的可见元素，都视为遮挡层。操作条自己与它的祖先不计入。
+
+这比枚举标签可靠：新形态、改版后的新容器都自动覆盖。
+同时保留三条显式判据（dialog open / role=dialog / 全屏遮罩），
+用成本低的检查先短路。*/
+function ytproModalOpen(bar){
+  var w=window.innerWidth||411, h=window.innerHeight||800;
+  try{
+    var dlg=document.getElementsByTagName("dialog");
+    for(var i=0;i<dlg.length;i++){
+      if(dlg[i].open){ return true; }
+    }
+  }catch(e){}
+  try{
+    var mods=document.querySelectorAll("[aria-modal=true],[role=dialog]");
+    for(var j=0;j<mods.length;j++){
+      var m=mods[j];
+      if(m.hasAttribute("hidden")){ continue; }
+      var cs=window.getComputedStyle(m);
+      if(!cs || cs.display==="none" || cs.visibility==="hidden"){ continue; }
+      return true;
+    }
+  }catch(e){}
+  try{
+    var scrims=document.getElementsByClassName("ytw-scrim");
+    for(var k=0;k<scrims.length;k++){
+      var s=scrims[k];
+      if(s.hasAttribute("hidden")){ continue; }
+      var sc=window.getComputedStyle(s);
+      if(!sc || sc.display==="none" || sc.visibility==="hidden"){ continue; }
+      var sr=s.getBoundingClientRect();
+      if(sr.width>=w*0.9 && sr.height>=h*0.5){ return true; }
+    }
+  }catch(e){}
+  /*通用兜底一：YouTube 的 engagement panel（简介/评论/分享面板）。
+  实测：ytm-engagement-panel 为 position:fixed、z-index:4，无 role/aria-modal、
+  无 scrim，却因为操作条在 watch-content 内、未建立更高层叠上下文，实际盖住
+  了 z-index:2147483000 的操作条。判据取「存在、可见、高度>100、不是作者工具面板」。*/
+  try{
+    var eps=document.getElementsByTagName("ytm-engagement-panel");
+    for(var p=0;p<eps.length;p++){
+      var ep=eps[p];
+      if(ep.hasAttribute("hidden")){ continue; }
+      var ecs=window.getComputedStyle(ep);
+      if(!ecs || ecs.display==="none" || ecs.visibility==="hidden"){ continue; }
+      var er=ep.getBoundingClientRect();
+      if(er.height>100){ return true; }
+    }
+  }catch(e){}
+  /*通用兜底二：直接问「操作条中心点被谁命中」。
+  这是唯一不依赖标签名、改版也不会失效的判据：
+  若命中元素既不是操作条也不是它的子元素，就说明有东西盖在操作条上。
+  见 ytproBarCovered()，它与本函数分工：本函数回答「弹层开没开」，
+  ytproBarCovered() 回答「操作条眼下是否真被盖住」。*/
+  return false;
+}
+
+/*操作条是否被其他元素实际遮住（命中测试，不依赖标签名）。
+只取样操作条区域内的几个点，不做全量扫描，250ms 一轮可接受。*/
+function ytproBarCovered(bar){
+  try{
+    if(!bar){ return false; }
+    var r=bar.getBoundingClientRect();
+    if(r.height<=0){ return false; }
+    var xs=[0.25,0.5,0.75];
+    var ys=[0.3,0.7];
+    for(var i=0;i<xs.length;i++){
+      for(var j=0;j<ys.length;j++){
+        var px=Math.round(r.left+r.width*xs[i]);
+        var py=Math.round(r.top+r.height*ys[j]);
+        if(py<0 || py>window.innerHeight){ continue; }
+        var hit=document.elementFromPoint(px,py);
+        if(!hit){ continue; }
+        if(hit===bar || bar.contains(hit)){ continue; }
+        return true;
+      }
+    }
+  }catch(e){}
+  return false;
+}
 
 /*位置策略：宿主存在时插入标题元数据之后（标题与评论之间），缺失时使用
-底部固定条兜底。只移动同一个节点，保留按钮与事件绑定。*/
+底部固定条兜底。只移动同一个节点，保留按钮与事件绑定。
+定义在 if 块外：与 ytproModalOpen 同理，块内声明在节点已存在时不存在。*/
 function ytproWatchBarPosition(){
   try{
     var bar=document.getElementById("ytproMainDivE");
@@ -2609,7 +2718,17 @@ function ytproWatchBarPosition(){
     var fs=document.fullscreenElement||document.webkitFullscreenElement;
     var pip=(typeof window.isPIP!=="undefined" && window.isPIP);
     var watch=window.location.href.indexOf("youtube.com/watch")>-1;
+    /*ytproModalOpen：已知弹层形态（dialog / role=dialog / 遮罩 / engagement-panel）。
+    ytproBarCovered：命中测试兜底——无论什么容器盖住操作条区域，都隐藏。
+    两者分工：前者便宜，先跑；后者在操作条可见时验证一次。
+    顺序很重要：先确认操作条当前处于可见态再判命中，否则 display:none 时
+    尺寸为 0、命中测试会误报。*/
     if(!watch||fs||pip){
+      bar.style.display="none";
+      bar.style.position="fixed";bar.style.left="0";bar.style.right="0";bar.style.bottom="0";bar.style.top="auto";
+      return;
+    }
+    if(ytproModalOpen(bar)||(bar.style.display!=="none"&&ytproBarCovered(bar))){
       bar.style.display="none";
       bar.style.position="fixed";bar.style.left="0";bar.style.right="0";bar.style.bottom="0";bar.style.top="auto";
       return;
@@ -2629,6 +2748,26 @@ function ytproWatchBarPosition(){
   }catch(e){}
 }
 setInterval(ytproWatchBarPosition,250);
+
+/*Check If Element Already Exists*/
+if(document.getElementById("ytproMainDivE") == null){
+
+
+
+var ytproMainDivA=document.createElement("div");
+ytproMainDivA.setAttribute("id","ytproMainDivE");
+/*z-index 降为 2（2026-12-13）：原值 2147483000 是历史遗留。
+操作条本身在正常文档流（position:relative），不需要高 z-index；
+过高反而会盖住 YouTube 原生 UI（播放器、弹层、面板），
+与「只在视频详情页下面安静显示」的目标相违。
+上面这个值只需高于同级普通内容，不参与全屏/浮层竞争。
+其余浮层（倍速面板、FAB、锁胶囊）各自使用自己的高值，不受影响。*/
+ytproMainDivA.setAttribute("style",`
+position:relative;left:auto;right:auto;bottom:auto;top:auto;width:100%;height:auto;
+z-index:2;display:none;background:${ytproUiTokens().bg};
+box-shadow:0 1px 0 ${ytproUiTokens().outline};overflow-x:auto;overflow-y:hidden;
+`);
+document.body.appendChild(ytproMainDivA);
 
 
 /*watch 操作条挂载点（2026-12-13）：
@@ -2674,19 +2813,9 @@ function ytproWatchBarHost(){
   if(bar && bar.parentNode && !ytproHasAncestorClass(bar,"ambient-topbar")){ return bar; }
   return null;
 }
-/*把已存在的操作条移动到正确位置（保留节点与事件绑定）。*/
-function ytproWatchBarRelocate(){
-  try{
-    var bar=document.getElementById("ytproMainDivE");
-    if(!bar){ return; }
-    var host=ytproWatchBarHost();
-    if(!host || !host.parentNode){ return; }
-    /*必须紧跟 host：仅判断同父容器不够（host 可能在深层容器）。*/
-    if(bar.parentNode===host.parentNode && bar.previousSibling===host){ return; }
-    host.parentNode.insertBefore(bar,host.nextSibling);
-    /*插完再校验一次位置；若被上游重排立刻带走，下轮 pkc 会再拉回。*/
-  }catch(e){}
-}
+/*把已存在的操作条移动到正确位置（保留节点与事件绑定）。
+2026-12-13：已删除无调用点的 ytproWatchBarRelocate；纠偏统一由 250ms 的
+ytproWatchBarPosition 完成（两者判等条件相同，都是 previousSibling===host）。*/
 
 var ytproMainDiv=document.createElement("div");
 if(ytproAbLegacy()){
@@ -2696,8 +2825,6 @@ justify-content:flex-start;padding:5px 10px;box-sizing:border-box;
 `);
 }else{
 ytproAbStyle();
-ytproAbBindCols();
-ytproAbSyncCols();
 ytproMainDiv.className="ytpro-ab";
 }
 ytproMainDivA.appendChild(ytproMainDiv);
@@ -2727,7 +2854,7 @@ ytproDownVidElem=document.createElement("div");
 sty(ytproDownVidElem);
 ytproDownVidElem.innerHTML=`${downBtn.replace('width="18"','width="24"').replace('height="18"','height="24"')}<span style="margin-left:2px">下载<span>`;
 }else{
-ytproDownVidElem=ytproAbItem(YTPRO_AB_INNER.down,"下载","下载视频（长按内置 SABR 面板）",true);
+ytproDownVidElem=ytproAbItem(YTPRO_AB_INNER.down,"下载","下载视频（长按内置 SABR 面板）");
 }
 ytproMainDiv.appendChild(ytproDownVidElem);
 ytproDownVidElem.addEventListener("click",
@@ -2869,7 +2996,7 @@ ytproAspectElem=document.createElement("div");
 sty(ytproAspectElem);
 ytproAspectElem.innerHTML=aspectLabel();
 }else{
-ytproAspectElem=ytproAbItem(YTPRO_AB_INNER.crop,ytproAbAspectText(),"画面比例（点击切换）");
+ytproAspectElem=ytproAbItem(YTPRO_AB_INNER.crop,ytproAbAspectText(),ytproAbAspectAria());
 }
 ytproAspectElem.id="ytproAspectBtn";
 ytproMainDiv.appendChild(ytproAspectElem);
@@ -3748,10 +3875,13 @@ function extraSpeed(){
 
 
 const slider = document.getElementById("slider");
-if(!slider || slider.max==10) return;
+/*滑动条上限与面板档位同步（2026-12-13）：原先写死 10，而面板与长按最大是 4，
+同一视频存在三个不同上限。现在统一取 YTPRO_SPEED_PRESETS 的最大值。*/
+var maxRate=YTPRO_SPEED_PRESETS[YTPRO_SPEED_PRESETS.length-1];
+if(!slider || parseFloat(slider.max)===maxRate) return;
 
-slider.max = 10;
-slider.ariaValueMax = "10";
+slider.max = maxRate;
+slider.ariaValueMax = String(maxRate);
 
 slider.addEventListener("input", () => {
   const video = document.querySelector('.video-stream');
@@ -3810,7 +3940,11 @@ function bindAutohideWatch(player){
 function buildSpeedStrip(){
   var strip=document.createElement("div");
   strip.id="ytproSpeedPanel";
-  strip.setAttribute("style","position:absolute;z-index:2147483646;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;justify-content:center;background:rgba(18,18,18,.95);border-radius:16px;padding:10px 10px 2px 10px;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:auto;");
+  /*宽度锁定为「每行 5 档」（2026-12-13）：
+  5×56 + 4×8 + 左右内边距 20 = 332px。不锁定的话容器（实际可用 403px）
+  一行能塞 6 个，10 档会变成 6+4，与文档描述的 5+5 不符。
+  固定宽度后每行恰满 5 档，不会因视口宽度变化而重新分行。*/
+  strip.setAttribute("style","position:absolute;z-index:2147483646;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;justify-content:center;width:332px;background:rgba(18,18,18,.95);border-radius:16px;padding:10px 10px 2px 10px;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:auto;");
   YTPRO_SPEED_PRESETS.forEach(function(r){
     var it=document.createElement("div");
     it.setAttribute("data-rate",String(r));
@@ -4102,6 +4236,7 @@ function updateAspectButton(){
   /*新样式按钮走统一模板（含「比例：X」短词化），旧目标（legacy）走原 aspectLabel。*/
   if(String(b.className||"").indexOf("ytpro-ab-btn")>-1){
     b.innerHTML=ytproAbIcon(YTPRO_AB_INNER.crop)+'<span>'+ytproAbAspectText()+'</span>';
+    b.setAttribute("aria-label",ytproAbAspectAria());
   }else{
     b.innerHTML=aspectLabel();
   }
