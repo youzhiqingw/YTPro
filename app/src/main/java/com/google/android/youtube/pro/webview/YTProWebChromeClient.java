@@ -76,12 +76,16 @@ public class YTProWebChromeClient extends WebChromeClient {
     }
 
     /** 2026-10-25：按 activity.isPip/portrait 重锁全屏方向。onShowCustomView 与
-     *  JS 重报方向（fullScreen 桥在元数据就绪/方向变化时的自愈重报）共用。 */
+     *  JS 重报方向（fullScreen 桥在元数据就绪/方向变化时的自愈重报）共用。
+     *
+     *  2026-12-13 修正：移除 isPip 分支。该函数只在 HTML5 全屏自定义视图（mCustomView）
+     *  激活时被调用，而自定义视图与系统 PiP 窗口是互斥的两套形态；PiP 下的窗口尺寸
+     *  由系统 PiP 参数决定，不归这里管。原 isPip 优先分支会让一个残留标志位
+     *  （onUserLeaveHint 里 enterPictureInPictureMode 失败后未复位）把所有视频
+     *  的全屏方向都锁成竖屏，详见 MainActivity.onUserLeaveHint。 */
     public void applyFullscreenOrientation() {
         final int orientation;
-        if (activity.isPip) {
-            orientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;
-        } else if (activity.portrait) {
+        if (activity.portrait) {
             // 竖屏内容固定竖屏全屏；不显示锁定旋转按钮（已按用户要求移除）
             orientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
         } else {

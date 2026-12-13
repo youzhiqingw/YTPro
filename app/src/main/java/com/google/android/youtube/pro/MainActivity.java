@@ -234,12 +234,18 @@ public class MainActivity extends Activity {
                     down.recycle();
                     up.recycle();
                     web.loadUrl("javascript:hideCurtain();");
-                    isPip = true;
                     PictureInPictureParams params = new PictureInPictureParams.Builder()
                             .setAspectRatio(new Rational(portrait ? 9 : 16, portrait ? 16 : 9))
                             .build();
-                    enterPictureInPictureMode(params);
+                    /*isPip 必须写成实际结果（2026-12-13）：
+                    原写法在 enterPictureInPictureMode 之前就置 true，且 catch 里不复位。
+                    一旦 PiP 被系统拒绝或抛 IllegalStateException，isPip 永久停在 true；
+                    而 applyFullscreenOrientation() 会把 isPip 当作「竖屏」依据，
+                    导致此后任何视频（包括横屏）进全屏都被锁成 SENSOR_PORTRAIT。
+                    enterPictureInPictureMode 返回 boolean，直接用它。*/
+                    isPip = enterPictureInPictureMode(params);
                 } catch (IllegalStateException e) {
+                    isPip = false;
                     e.printStackTrace();
                 }
             }
