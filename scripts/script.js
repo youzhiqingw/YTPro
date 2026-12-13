@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.23";
+var YTProVer="4.24";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -723,21 +723,21 @@ s2: PN51tJhZscE
 function addSkipper(sT){
 var sSDiv=document.createElement("div");
 sSDiv.setAttribute("style",`
-height:50px;${(screen.width > screen.height) ? "width:50%;" : "width:80%;"}overflow:auto;background:rgba(130,130,130,.3);
-backdrop-filter:blur(6px);
+height:50px;${(screen.width > screen.height) ? "width:50%;" : "width:80%;"}overflow:auto;background:rgba(0,0,0,.3);
 position:absolute;bottom:40px;
 line-height:50px;
 left:calc(15% / 2 );padding-left:10px;padding-right:10px;
 z-index:99999999999999;text-align:center;border-radius:25px;
+border:1px solid rgba(255,255,255,.3);
 color:white;text-align:center;
 `);
-sSDiv.innerHTML=`<span style="height:30px;line-height:30px;margin-top:10px;display:block;font-family:monospace;font-size:16px;float:left;">Skipped Sponsor</span>
+sSDiv.innerHTML=`<span style="height:30px;line-height:30px;margin-top:10px;display:block;font-family:inherit;font-size:16px;float:left;">Skipped Sponsor</span>
 <span style="height:30px;line-height:44px;float:right;padding-right:30px;margin-top:10px;display:block;padding-left:30px;border-left:1px solid white;">
 <svg data-action="rewind" xmlns="http://www.w3.org/2000/svg" width="23" height="23" style="margin-top:0px;" fill="currentColor" viewBox="0 0 16 16">
 <path fill-rule="evenodd" d="M8 3a5 5 0 1 1-4.546 2.914.5.5 0 0 0-.908-.417A6 6 0 1 0 8 2v1z"/>
 <path d="M8 4.466V.534a.25.25 0 0 0-.41-.192L5.23 2.308a.25.25 0 0 0 0 .384l2.36 1.966A.25.25 0 0 0 8 4.466z"/>
 </svg>
-<svg data-action="close" xmlns="http://www.w3.org/2000/svg" width="20" height="20" style="margin-left:30px;" fill="#f24" class="bi bi-x-circle-fill" viewBox="0 0 16 16">
+<svg data-action="close" xmlns="http://www.w3.org/2000/svg" width="20" height="20" style="margin-left:30px;" fill="#fff" class="bi bi-x-circle-fill" viewBox="0 0 16 16">
 <path d="M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0zM5.354 4.646a.5.5 0 1 0-.708.708L7.293 8l-2.647 2.646a.5.5 0 0 0 .708.708L8 8.707l2.646 2.647a.5.5 0 0 0 .708-.708L8.707 8l2.647-2.646a.5.5 0 0 0-.708-.708L8 7.293 5.354 4.646z"/>
 </svg>
 </span>`;
@@ -840,7 +840,8 @@ link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><pa
 share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98"/><path d="M15.41 6.51l-6.82 3.98"/>',
 pip:'<rect x="2.5" y="4.5" width="19" height="15" rx="2"/><rect x="12" y="12" width="7" height="4.5" rx="1"/>',
 open:'<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/>',
-crop:'<path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/>'
+crop:'<path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/>',
+speed:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>'
 };
 
 function ytproAbIcon(inner){
@@ -850,21 +851,23 @@ function ytproAbIcon(inner){
 /*静态样式表：注入一次，判重。所有视觉令牌的唯一来源（图标 24px 在此锁定）。*/
 function ytproAbStyle(){
   if(document.getElementById("ytproAbStyle")){ return; }
-  var ghost=isD?"rgba(255,255,255,.10)":"rgba(0,0,0,.06)";
-  var solid=isD?"rgba(255,255,255,.92)":"rgba(0,0,0,.92)";
-  var solidFg=isD?"#000":"#fff";
+  var p=ytproUiTokens();
+  var ghost=p.ghost;
+  var solid=p.solid;
+  var solidFg=p.solidFg;
+  var abText=p.text;
   var st=document.createElement("style");
   st.id="ytproAbStyle";
   st.textContent=
-    "#ytproMainDivE .ytpro-ab{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:6px 12px;padding:8px;border-radius:12px;box-sizing:border-box;overflow:hidden;}"
-    +".ytpro-ab-btn{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;min-height:48px;min-width:48px;padding:0 16px;margin:0 8px 8px 0;border-radius:24px;box-sizing:border-box;background:"+ghost+";color:"+c+";font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;cursor:pointer;-webkit-flex-shrink:0;flex-shrink:0;-webkit-tap-highlight-color:transparent;}"
+    "#ytproMainDivE .ytpro-ab{display:-webkit-flex;display:flex;-webkit-flex-wrap:nowrap;flex-wrap:nowrap;margin:0;padding:4px 8px;border-radius:0;box-sizing:border-box;overflow:visible;width:100%;}"
+    +".ytpro-ab-btn{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;min-height:48px;min-width:48px;padding:0 16px;margin:0 8px 8px 0;border-radius:24px;box-sizing:border-box;background:"+ghost+";color:"+abText+";border:1px solid "+p.outline+";font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;cursor:pointer;-webkit-flex-shrink:0;flex-shrink:0;-webkit-tap-highlight-color:transparent;}"
     +".ytpro-ab-btn svg{display:block;width:24px;height:24px;}"
     +".ytpro-ab-btn span{margin-left:6px;}"
     +".ytpro-ab-btn:active{opacity:.7;}"
     /*键盘焦点可见（2026-12-01）：操作条可 Tab 到达，焦点不能只有颜色变化。*/
-    +".ytpro-ab-btn:focus{outline:2px solid "+c+";outline-offset:2px;}"
+    +".ytpro-ab-btn:focus{outline:2px solid "+abText+";outline-offset:2px;}"
     +".ytpro-ab-primary{background:"+solid+";color:"+solidFg+";}"
-    +"#ytproMainDivE[data-ab=\"narrow\"] .ytpro-ab{margin:6px;padding:6px;}"
+    +"#ytproMainDivE[data-ab=\"narrow\"] .ytpro-ab{margin:0;padding:4px 6px;}"
     +"#ytproMainDivE[data-ab=\"narrow\"] .ytpro-ab-btn{padding:0 12px;margin:0 6px 6px 0;}";
   document.head.appendChild(st);
 }
@@ -891,6 +894,29 @@ function ytproAbItem(inner,label,aria,primary){
   return b;
 }
 
+/*宽度分档：<360 窄档（间距收紧），>=600 宽档（预留），其余标准。随 resize /
+orientationchange 重算，绑定一次。*/
+/*从操作条打开倍速面板：把面板挂到按钮所在容器的上方，避免播放器顶栏错位与 autohide 竞态。*/
+function ytproToggleSpeedFromBar(btn){
+  var old=document.getElementById("ytproSpeedPanel");
+  if(old){ old.remove(); return; }
+  var strip=buildSpeedStrip();
+  strip.style.position="fixed";
+  strip.style.zIndex="2147483647";
+  strip.setAttribute("data-mount","bar");
+  /*全屏时浏览器只渲染 fullscreenElement 子树，挂 body 不可见；
+  挂进全屏元素内（fixed 定位仍按 viewport 取坐标）。*/
+  var fsEl=document.fullscreenElement||document.webkitFullscreenElement;
+  if(fsEl){ fsEl.appendChild(strip); }else{ document.body.appendChild(strip); }
+  var br=btn.getBoundingClientRect();
+  var sw=strip.offsetWidth||240, sh=strip.offsetHeight||60;
+  var left=Math.max(8,Math.min(br.left+br.width/2-sw/2,(window.innerWidth||document.documentElement.clientWidth)-sw-8));
+  var top=br.top-sh-8;
+  if(top<8){ top=br.bottom+8; }
+  strip.style.left=left+"px";
+  strip.style.top=top+"px";
+  YTProSpeed.updateLabel(YTProSpeed.current);
+}
 /*宽度分档：<360 窄档（间距收紧），>=600 宽档（预留），其余标准。随 resize /
 orientationchange 重算，绑定一次。*/
 function ytproAbSyncCols(){
@@ -956,7 +982,7 @@ t+=`<button data-action="setRemoveCodec" data-value="${x}" ${("true" == localSto
 }
 
 t+=`<br><br>
-<div>屏蔽 60FPS <span data-action="block_60fps" style="${sttCnf(0,0,"block_60fps")}" ><b style="${sttCnf(0,1,"block_60fps")}" ></b></span></div> `;
+<div class="ytpro-row"><span class="ytpro-lbl">屏蔽 60FPS</span><span class="ytpro-sw" data-action="block_60fps" style="${sttCnf(0,0,"block_60fps")}"><b style="${sttCnf(0,1,"block_60fps")}"></b></span></div> `;
 
 t+=`<br><br><button data-action="done" style="margin-top:10px;width:25%;float:right;text-align:center;background:${c};color:${dc};" >完成</button>`;
 
@@ -989,14 +1015,14 @@ y.children[0].style.display="block";
 
 /*The settings tab*/
 async function ytproSettings(){
+var tk=ytproUiTokens();
 var ytpSet=document.createElement("div");
 var ytpSetI=document.createElement("div");
 ytpSet.setAttribute("id","settingsprodiv");
 ytpSetI.setAttribute("id","ssprodivI");
 ytpSet.setAttribute("style",`
 height:100%;width:100%;position:fixed;top:0;left:0;
-display:flex;justify-content:center;
-background:rgba(0,0,0,0.7);
+background:${tk.scrim};
 z-index:9999;
 `);
 ytpSet.addEventListener("click",
@@ -1009,221 +1035,139 @@ history.back();
 });
 
 ytpSetI.setAttribute("style",`
-height:65%;width:calc(95% - 20px);overflow:auto;
-background:${isD ? "#212121" : "#f1f1f1"};
-position:fixed;
-bottom:20px;
-z-index:99999999999999;padding:10px;text-align:center;border-radius:25px;color:${c};text-align:center;
-color:${isD ? "#ccc" : "#444"};`);
+position:fixed;left:12px;right:12px;top:10%;bottom:12px;
+display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;
+background:${tk.bg};color:${tk.text};
+z-index:99999999999999;border-radius:28px;overflow:hidden;
+box-shadow:0 -8px 32px rgba(0,0,0,.45);`);
 
 ytpSetI.innerHTML=`<style>
-@import url('https://fonts.googleapis.com/css2?family=Delius&display=swap');
-#settingsprodiv a{text-decoration:underline;} #settingsprodiv li{list-style:none; display:flex;align-items:center;justify-content:center;color:#fff;border-radius:25px;padding:10px;background:#000;margin:5px;}
-#ssprodivI div{
-height:10px;
-width:calc(100% - 20px);
-padding:10px;
-font-size:1.45rem;
-text-align:left;
-display:flex;
-align-items:center;
-position:relative;
-margin-top:3px;
-}
-#ssprodivI div span{
-display:block;
-height:23px;
-width:40px;
-border-radius:40px;
-right:10px;
-position:absolute;
-background:#151515;
-}
-#ssprodivI div span b{
-display:block;
-height:19px;
-width:19px;
-position:absolute;
-right:2px;
-top:2px;
-border-radius:50px;
-background:#fff;
-}
-#ssprodivI div input::placeholder{color:${ isD ? "white" : "#000"};}
-#ssprodivI div input,#ssprodivI div button{
-height:35px;
-background:${isD ? "rgba(255,255,255,.1)" : "rgba(0,0,0,.1)"};
-width:100%;
-border:0;
-border-radius:20px;
-padding:10px;
-font-size:1.25rem;
-}
-#ssprodivI button{
-background:transparent;
-font-size:1.45rem;
-width:calc(100% - 20px);
-height:40px;
-color:${isD ? "#ccc" : "#444"};
-margin-top:3px;
-text-align:left;
-}
-#ssprodivI button svg{
-float:right;
-}
-#ssprodivI .credit{
-font-family: "Delius", cursive;
-font-style: normal;
-display:flex;
-justify-content:center;
-align-items:center;
-text-align:center;
-font-size:1.55rem;
-font-weight:bolder;
-color:${isD ? "#fff" : "#000"};
-position:fixed;
-bottom:20px;
-width:calc(95% - 20px);
-left:calc(2.5% + 0px);
-background:${d};
-border-radius:0 0 25px 25px;
-backdrop-filter:blur(10px);
-height:15px;
-}
-#ssprodivI .disableCodecs{
-height:auto;
-min-height:100px;
-padding-bottom:12px;
-background:${isD ? "#212121" : "#f1f1f1"};
-position:fixed;
-display:block;
-width:calc(95% - 20px);
-left:calc(2.5% + 0px);
-bottom:20px;
-z-index:999999;
-box-shadow:0px 0px 5px black;
-border-radius:25px;
-display:none;
-}
-#ssprodivI .disableCodecs:before{
-height:100%;
-width:100%;
-background:rgba(0,0,0,.6);
-position:fixed;
-top:0;
-left:0;
-z-index:-999;
-}
-#ssprodivI .disableCodecs{
-column:50%;
-}
-#ssprodivI .disableCodecs button{
-width:48%;
-column:50%;
-margin-right:2%;
-color:${c};
-}
+#settingsprodiv a{color:${tk.text};text-decoration:underline;}
+#settingsprodiv *{box-sizing:border-box;}
+#ssprodivI .ytpro-sheet-head{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;height:56px;padding:0 8px 0 16px;-webkit-flex:0 0 56px;flex:0 0 56px;border-bottom:1px solid ${tk.outline};}
+#ssprodivI .ytpro-sheet-title{font-size:17px;font-weight:600;color:${tk.text};-webkit-flex:1 1 auto;flex:1 1 auto;}
+#ssprodivI .ytpro-sheet-ver{font-size:12px;font-weight:400;color:${tk.sub};margin-right:6px;}
+#ssprodivI .ytpro-sheet-close{width:40px;height:40px;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;border-radius:20px;color:${tk.text};cursor:pointer;-webkit-tap-highlight-color:transparent;}
+#ssprodivI .ytpro-sheet-close:active{background:${tk.ghost};}
+#ssprodivI .ytpro-sheet-close:focus{outline:2px solid ${tk.text};outline-offset:-2px;}
+#ssprodivI .ytpro-sheet-body{-webkit-flex:1 1 auto;flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 16px 20px;}
+#ssprodivI .ytpro-group{margin:0 0 20px;}
+#ssprodivI .ytpro-group-title{font-size:12px;font-weight:600;color:${tk.sub};margin:0 4px 8px;}
+#ssprodivI .ytpro-card{background:${tk.surface};border-radius:20px;overflow:hidden;}
+#ssprodivI .ytpro-row{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;width:100%;min-height:56px;padding:12px 16px;font-size:15px;font-weight:400;color:${tk.text};position:relative;}
+#ssprodivI .ytpro-row+.ytpro-row{border-top:1px solid ${tk.outline};}
+#ssprodivI .ytpro-row-nav{cursor:pointer;-webkit-tap-highlight-color:transparent;}
+#ssprodivI .ytpro-row-nav:active{background:${tk.ghost};}
+#ssprodivI .ytpro-lbl{-webkit-flex:1 1 auto;flex:1 1 auto;min-width:0;line-height:20px;}
+#ssprodivI .ytpro-chev{display:-webkit-flex;display:flex;-webkit-flex:0 0 20px;flex:0 0 20px;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;color:${tk.sub};margin-left:12px;}
+#ssprodivI .ytpro-sw{display:block;position:relative;-webkit-flex:0 0 51px;flex:0 0 51px;width:51px;height:31px;border-radius:31px;background:${tk.trackOff};margin-left:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+#ssprodivI .ytpro-sw b{display:block;position:absolute;top:2px;right:2px;width:27px;height:27px;border-radius:14px;background:${tk.knobOff};box-shadow:0 1px 2px rgba(0,0,0,.24);}
+#ssprodivI .ytpro-val{display:block;-webkit-flex:0 0 auto;flex:0 0 auto;min-width:64px;height:32px;line-height:32px;padding:0 12px;margin-left:12px;border-radius:12px;background:${tk.raised};color:${tk.text};font-size:15px;font-weight:500;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+#ssprodivI .ytpro-val:active{opacity:.7;}
+#ssprodivI .ytpro-subhead{min-height:44px;padding:14px 16px 4px;font-size:12px;font-weight:600;color:${tk.sub};border-top:1px solid ${tk.outline};}
+#ssprodivI .ytpro-row input{display:block;width:100%;height:40px;background:${tk.raised};color:${tk.text};border:0;border-radius:12px;padding:0 12px;font-size:15px;outline:none;}
+#ssprodivI .ytpro-row input::placeholder{color:${tk.sub};}
+#ssprodivI .ytpro-note{background:${tk.surface};border-radius:20px;padding:14px 16px;font-size:12px;line-height:18px;color:${tk.sub};}
+#ssprodivI .ytpro-note b{font-weight:600;color:${tk.text};}
+#ssprodivI .ytpro-footer{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;font-size:12px;color:${tk.sub};padding:4px 0 12px;}
+#ssprodivI .ytpro-footer svg{margin:0 6px;}
+#ssprodivI .disableCodecs{position:absolute;top:56px;left:0;right:0;bottom:0;z-index:3;display:none;overflow-y:auto;-webkit-overflow-scrolling:touch;background:${tk.bg};color:${tk.text};padding:16px;border-radius:0 0 28px 28px;}
+#ssprodivI .disableCodecs p,#ssprodivI .disableCodecs vc{display:block;font-size:12px;line-height:18px;color:${tk.sub};margin:0 0 8px;text-align:left;}
+#ssprodivI .disableCodecs button{display:block;width:100%;min-height:48px;margin:0 0 8px;padding:0 16px;border:0;border-radius:12px;background:${tk.raised};color:${tk.text};font-size:15px;text-align:left;}
 </style>`;
-ytpSetI.innerHTML+=`<br><b style='font-size:18px' >YT PRO Settings</b>
-<span style="font-size:10px">v${YTProVer}</span>
-<br><br>
-<div><input type="url" placeholder="输入 YouTube 链接" id="ytproUrlInput" ></div>
-<br>
-<button data-action="hearts">喜欢的视频
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="${isD ? "#ccc" : "#444"}" viewBox="0 0 16 16">
-<path fill-rule="evenodd" d="M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708"/>
-</svg>
-</button>
-<br>
-<button data-action="checkUpdate">检查更新
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="${isD ? "#ccc" : "#444"}"  viewBox="0 0 16 16">
-<path fill-rule="evenodd" d="M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708"/>
-</svg>
-</button>
-<br>
-<!-- 播放 -->
-<div>关闭自动播放下一个 <span data-action="sttCnf" data-value="ytpro_noAutoplay" style="${sttCnf(0,0,"ytpro_noAutoplay")}" ><b style="${sttCnf(0,1,"ytpro_noAutoplay")}"></b></span></div>
-<div>倍速按钮 <span data-action="sttCnf" data-value="ytproSpeedBtn" style="${sttCnf(0,0,"ytproSpeedBtn")}" ><b style="${sttCnf(0,1,"ytproSpeedBtn")}"></b></span></div>
-<div>长按调速 <span data-action="sttCnf" data-value="holdSpeed" style="${sttCnf(0,0,"holdSpeed")}" ><b style="${sttCnf(0,1,"holdSpeed")}"></b></span></div>
-<div>长按速度值 <span data-action="holdSpeedVal" style="position:absolute;right:10px;height:auto;width:auto;min-width:56px;padding:2px 12px;border-radius:14px;background:${isD ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.08)"};color:${isD ? "#fff" : "#151515"};font-size:1.1rem;font-weight:600;text-align:center;">${holdSpeedValue()}x</span></div>
-<div>定时停止 <span data-action="sleepTimerVal" style="position:absolute;right:10px;height:auto;width:auto;min-width:56px;padding:2px 12px;border-radius:14px;background:${isD ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.08)"};color:${isD ? "#fff" : "#151515"};font-size:1.1rem;font-weight:600;text-align:center;">${ytproSleepLabel()}</span></div>
-<div>亮度/音量竖滑 <span data-action="sttCnf" data-value="ytpro_mediaGestures" style="${sttCnf(0,0,"ytpro_mediaGestures")}" ><b style="${sttCnf(0,1,"ytpro_mediaGestures")}"></b></span></div>
-<br>
-<!-- 内容过滤 -->
-<div>隐藏 Shorts <span data-action="sttCnf" data-value="shorts" style="${sttCnf(0,0,"shorts")}" ><b style="${sttCnf(0,1,"shorts")}" ></b></span></div> 
-<div>隐藏相关视频 <span data-action="ytproHideStyle" data-value="hide-related-videos" style="${ytproHideStyleState("hide-related-videos",0)}" ><b style="${ytproHideStyleState("hide-related-videos",1)}"></b></span></div>
-<div>隐藏片尾卡片（同时隐藏片尾订阅卡片） <span data-action="ytproHideStyle" data-value="hide-end-screens" style="${ytproHideStyleState("hide-end-screens",0)}" ><b style="${ytproHideStyleState("hide-end-screens",1)}"></b></span></div>
-<div>隐藏社区帖 <span data-action="ytproHideStyle" data-value="hide-community-posts" style="${ytproHideStyleState("hide-community-posts",0)}" ><b style="${ytproHideStyleState("hide-community-posts",1)}"></b></span></div>
-<div>隐藏 Mixes <span data-action="ytproHideStyle" data-value="hide-mix-playlist" style="${ytproHideStyleState("hide-mix-playlist",0)}" ><b style="${ytproHideStyleState("hide-mix-playlist",1)}"></b></span></div> 
-<br>
-<!-- 画质 -->
-<button data-action="disableCodecs">禁用编解码器
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="${isD ? "#ccc" : "#444"}" viewBox="0 0 16 16">
-<path fill-rule="evenodd" d="M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708"/>
-</svg>
-</button>
-<br>
-<div>强制缩放 <span data-action="sttCnf" data-value="fzoom"  style="${sttCnf(0,0,"fzoom")}" ><b style="${sttCnf(0,1,"fzoom")}" ></b></span></div> 
-<div>轻量模式 <span data-action="sttCnf" data-value="ytpro_lite" style="${sttCnf(0,0,"ytpro_lite")}" ><b style="${sttCnf(0,1,"ytpro_lite")}"></b></span></div>
-<br>
-<!-- 分享 -->
-<div>分享去追踪参数 <span data-action="sttCnf" data-value="ytpro_cleanShare" style="${sttCnf(0,0,"ytpro_cleanShare")}" ><b style="${sttCnf(0,1,"ytpro_cleanShare")}"></b></span></div>
-<br>
-<!-- 高级 -->
-<div>全屏横滑跳转 <span data-action="sttCnf" data-value="ytpro_seekSwipe" style="${sttCnf(0,0,"ytpro_seekSwipe")}" ><b style="${sttCnf(0,1,"ytpro_seekSwipe")}"></b></span></div>
-<div>全屏锁定按钮 <span data-action="sttCnf" data-value="ytpro_lockBtn" style="${sttCnf(0,0,"ytpro_lockBtn")}" ><b style="${sttCnf(0,1,"ytpro_lockBtn")}"></b></span></div>
-<div>自动跳过赞助片段 <span data-action="sttCnf" data-value="autoSpn" style="${sttCnf(0,0,"autoSpn")}" ><b style="${sttCnf(0,1,"autoSpn")}"></b></span></div>
-<br>
-<!-- SB 类别（docs/design/SB分类跳过.md）：分节样式沿用面板现有的 br + 注释，不设可见标题行 -->
-<div>赞助 <span data-action="ytproSbCat" data-value="sponsor" style="background:${ytproSbCatState("sponsor",0)};" ><b style="${ytproSbCatState("sponsor",1)}"></b></span></div>
-<div>自我推广 <span data-action="ytproSbCat" data-value="selfpromo" style="background:${ytproSbCatState("selfpromo",0)};" ><b style="${ytproSbCatState("selfpromo",1)}"></b></span></div>
-<div>互动提醒 <span data-action="ytproSbCat" data-value="interaction" style="background:${ytproSbCatState("interaction",0)};" ><b style="${ytproSbCatState("interaction",1)}"></b></span></div>
-<div>片头 <span data-action="ytproSbCat" data-value="intro" style="background:${ytproSbCatState("intro",0)};" ><b style="${ytproSbCatState("intro",1)}"></b></span></div>
-<div>片尾 <span data-action="ytproSbCat" data-value="outro" style="background:${ytproSbCatState("outro",0)};" ><b style="${ytproSbCatState("outro",1)}"></b></span></div>
-<div>预览 <span data-action="ytproSbCat" data-value="preview" style="background:${ytproSbCatState("preview",0)};" ><b style="${ytproSbCatState("preview",1)}"></b></span></div>
-<div>音乐视频非音乐段 <span data-action="ytproSbCat" data-value="music_offtopic" style="background:${ytproSbCatState("music_offtopic",0)};" ><b style="${ytproSbCatState("music_offtopic",1)}"></b></span></div>
-<div>填充内容 <span data-action="ytproSbCat" data-value="filler" style="background:${ytproSbCatState("filler",0)};" ><b style="${ytproSbCatState("filler",1)}"></b></span></div>
-<br>
-<div>小窗手势 <span data-action="sttCnf" data-value="gesM" style="${sttCnf(0,0,"gesM")}" ><b style="${sttCnf(0,1,"gesM")}"></b></span></div>
-<div>后台播放 <span data-action="sttCnf" data-value="bgplay" style="${sttCnf(0,0,"bgplay")}" ><b style="${sttCnf(0,1,"bgplay")}" ></b></span></div> 
-<div>开发者模式 <span data-action="sttCnf" data-value="devMode" style="${sttCnf(0,0,"devMode")}" ><b style="${sttCnf(0,1,"devMode")}"></b></span></div>
-<div>冻结主页 <span data-action="sttCnf" data-value="freezeHome" style="${sttCnf(0,0,"freezeHome")}" ><b style="${sttCnf(0,1,"freezeHome")}" ></b></span></div>
-<br>
-<button data-action="issues">反馈问题
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="${isD ? "#ccc" : "#444"}" viewBox="0 0 16 16">
-<path fill-rule="evenodd" d="M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708"/>
-</svg>
-</button>
-<br>
-<button style="font-weight:bolder;" data-action="sponsor">成为赞助者
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="${isD ? "#ccc" : "#444"}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M5 2l6 6-6 6"/>
-</svg>
-
-</button>
-<br><br>
-<p style="font-size:1.25rem;width:calc(100% - 20px);margin:auto;text-align:left"><b style="font-weight:bold">免责声明</b>：本项目为教育用途，演示如何向 WebView 注入 JavaScript 以提升使用效率。<br>
-源码见 <a href="https://www.youtube.com/redirect?q=https://github.com/prateek-chaubey/YTPRO" style="font-family:monospace;" > https://github.com/prateek-chaubey/YTPRO</a>
-<br><br></p><br><br><br>
-
-<div class="disableCodecs">
-
+ytpSetI.innerHTML+=`
+<div class="ytpro-sheet-head">
+<b class="ytpro-sheet-title">设置</b>
+<span class="ytpro-sheet-ver">v${YTProVer}</span>
+<span class="ytpro-sheet-close" id="ytproSheetClose" role="button" tabindex="0" aria-label="关闭设置">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+</span>
 </div>
-
-
-<div class="credit" >
-<z style="margin-right:6px">Made with </z>
-
-<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="#fff" viewBox="-1 -1 18 18">
-<path fill-rule="evenodd" d="M8 1.314C12.438-3.248 23.534 4.735 8 15-7.534 4.736 3.562-3.248 8 1.314" 
-stroke="black" ${ !isD ? "stroke-width='1'" : "" } stroke-linejoin="round" stroke-linecap="round"/>
-</svg>
-
-
-
-<z style="margin-left:6px"></z>
+<div class="ytpro-sheet-body">
+<div class="ytpro-group">
+<div class="ytpro-group-title">打开链接</div>
+<div class="ytpro-card">
+<div class="ytpro-row"><input type="url" placeholder="输入 YouTube 链接" id="ytproUrlInput"></div>
 </div>
-`;
+</div>
+<div class="ytpro-group">
+<div class="ytpro-group-title">快捷入口</div>
+<div class="ytpro-card">
+<div class="ytpro-row ytpro-row-nav" data-action="hearts" role="button" tabindex="0"><span class="ytpro-lbl">喜欢的视频</span><span class="ytpro-chev"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+<div class="ytpro-row ytpro-row-nav" data-action="checkUpdate" role="button" tabindex="0"><span class="ytpro-lbl">检查更新</span><span class="ytpro-chev"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+</div>
+</div>
+<div class="ytpro-group">
+<div class="ytpro-group-title">播放</div>
+<div class="ytpro-card">
+<div class="ytpro-row"><span class="ytpro-lbl">关闭自动播放下一个</span><span class="ytpro-sw" data-action="sttCnf" data-value="ytpro_noAutoplay" style="${sttCnf(0,0,"ytpro_noAutoplay")}"><b style="${sttCnf(0,1,"ytpro_noAutoplay")}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">倍速按钮</span><span class="ytpro-sw" data-action="sttCnf" data-value="ytproSpeedBtn" style="${sttCnf(0,0,"ytproSpeedBtn")}"><b style="${sttCnf(0,1,"ytproSpeedBtn")}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">长按调速</span><span class="ytpro-sw" data-action="sttCnf" data-value="holdSpeed" style="${sttCnf(0,0,"holdSpeed")}"><b style="${sttCnf(0,1,"holdSpeed")}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">长按倍速目标值</span><span class="ytpro-val" data-action="holdSpeedVal">${holdSpeedValue()}x</span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">定时停止</span><span class="ytpro-val" data-action="sleepTimerVal">${ytproSleepLabel()}</span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">亮度/音量竖滑</span><span class="ytpro-sw" data-action="sttCnf" data-value="ytpro_mediaGestures" style="${sttCnf(0,0,"ytpro_mediaGestures")}"><b style="${sttCnf(0,1,"ytpro_mediaGestures")}"></b></span></div>
+</div>
+</div>
+<div class="ytpro-group">
+<div class="ytpro-group-title">内容过滤</div>
+<div class="ytpro-card">
+<div class="ytpro-row"><span class="ytpro-lbl">隐藏 Shorts</span><span class="ytpro-sw" data-action="sttCnf" data-value="shorts" style="${sttCnf(0,0,"shorts")}"><b style="${sttCnf(0,1,"shorts")}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">隐藏相关视频</span><span class="ytpro-sw" data-action="ytproHideStyle" data-value="hide-related-videos" style="background:${ytproHideStyleState("hide-related-videos",0)}"><b style="${ytproHideStyleState("hide-related-videos",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">隐藏片尾卡片（同时隐藏片尾订阅卡片）</span><span class="ytpro-sw" data-action="ytproHideStyle" data-value="hide-end-screens" style="background:${ytproHideStyleState("hide-end-screens",0)}"><b style="${ytproHideStyleState("hide-end-screens",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">隐藏社区帖</span><span class="ytpro-sw" data-action="ytproHideStyle" data-value="hide-community-posts" style="background:${ytproHideStyleState("hide-community-posts",0)}"><b style="${ytproHideStyleState("hide-community-posts",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">隐藏 Mixes</span><span class="ytpro-sw" data-action="ytproHideStyle" data-value="hide-mix-playlist" style="background:${ytproHideStyleState("hide-mix-playlist",0)}"><b style="${ytproHideStyleState("hide-mix-playlist",1)}"></b></span></div>
+</div>
+</div>
+<div class="ytpro-group">
+<div class="ytpro-group-title">画质</div>
+<div class="ytpro-card">
+<div class="ytpro-row ytpro-row-nav" data-action="disableCodecs" role="button" tabindex="0"><span class="ytpro-lbl">禁用编解码器</span><span class="ytpro-chev"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">强制缩放</span><span class="ytpro-sw" data-action="sttCnf" data-value="fzoom" style="${sttCnf(0,0,"fzoom")}"><b style="${sttCnf(0,1,"fzoom")}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">轻量模式</span><span class="ytpro-sw" data-action="sttCnf" data-value="ytpro_lite" style="${sttCnf(0,0,"ytpro_lite")}"><b style="${sttCnf(0,1,"ytpro_lite")}"></b></span></div>
+</div>
+</div>
+<div class="ytpro-group">
+<div class="ytpro-group-title">分享</div>
+<div class="ytpro-card">
+<div class="ytpro-row"><span class="ytpro-lbl">分享去追踪参数</span><span class="ytpro-sw" data-action="sttCnf" data-value="ytpro_cleanShare" style="${sttCnf(0,0,"ytpro_cleanShare")}"><b style="${sttCnf(0,1,"ytpro_cleanShare")}"></b></span></div>
+</div>
+</div>
+<div class="ytpro-group">
+<div class="ytpro-group-title">高级</div>
+<div class="ytpro-card">
+<div class="ytpro-row"><span class="ytpro-lbl">全屏横滑跳转</span><span class="ytpro-sw" data-action="sttCnf" data-value="ytpro_seekSwipe" style="${sttCnf(0,0,"ytpro_seekSwipe")}"><b style="${sttCnf(0,1,"ytpro_seekSwipe")}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">全屏锁定按钮</span><span class="ytpro-sw" data-action="sttCnf" data-value="ytpro_lockBtn" style="${sttCnf(0,0,"ytpro_lockBtn")}"><b style="${sttCnf(0,1,"ytpro_lockBtn")}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">自动跳过赞助片段</span><span class="ytpro-sw" data-action="sttCnf" data-value="autoSpn" style="${sttCnf(0,0,"autoSpn")}"><b style="${sttCnf(0,1,"autoSpn")}"></b></span></div>
+<div class="ytpro-subhead">SponsorBlock 类别</div>
+<div class="ytpro-row"><span class="ytpro-lbl">赞助</span><span class="ytpro-sw" data-action="ytproSbCat" data-value="sponsor" style="background:${ytproSbCatState("sponsor",0)}"><b style="${ytproSbCatState("sponsor",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">自我推广</span><span class="ytpro-sw" data-action="ytproSbCat" data-value="selfpromo" style="background:${ytproSbCatState("selfpromo",0)}"><b style="${ytproSbCatState("selfpromo",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">互动提醒</span><span class="ytpro-sw" data-action="ytproSbCat" data-value="interaction" style="background:${ytproSbCatState("interaction",0)}"><b style="${ytproSbCatState("interaction",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">片头</span><span class="ytpro-sw" data-action="ytproSbCat" data-value="intro" style="background:${ytproSbCatState("intro",0)}"><b style="${ytproSbCatState("intro",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">片尾</span><span class="ytpro-sw" data-action="ytproSbCat" data-value="outro" style="background:${ytproSbCatState("outro",0)}"><b style="${ytproSbCatState("outro",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">预览</span><span class="ytpro-sw" data-action="ytproSbCat" data-value="preview" style="background:${ytproSbCatState("preview",0)}"><b style="${ytproSbCatState("preview",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">音乐视频非音乐段</span><span class="ytpro-sw" data-action="ytproSbCat" data-value="music_offtopic" style="background:${ytproSbCatState("music_offtopic",0)}"><b style="${ytproSbCatState("music_offtopic",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">填充内容</span><span class="ytpro-sw" data-action="ytproSbCat" data-value="filler" style="background:${ytproSbCatState("filler",0)}"><b style="${ytproSbCatState("filler",1)}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">小窗手势</span><span class="ytpro-sw" data-action="sttCnf" data-value="gesM" style="${sttCnf(0,0,"gesM")}"><b style="${sttCnf(0,1,"gesM")}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">后台播放</span><span class="ytpro-sw" data-action="sttCnf" data-value="bgplay" style="${sttCnf(0,0,"bgplay")}"><b style="${sttCnf(0,1,"bgplay")}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">开发者模式</span><span class="ytpro-sw" data-action="sttCnf" data-value="devMode" style="${sttCnf(0,0,"devMode")}"><b style="${sttCnf(0,1,"devMode")}"></b></span></div>
+<div class="ytpro-row"><span class="ytpro-lbl">冻结主页</span><span class="ytpro-sw" data-action="sttCnf" data-value="freezeHome" style="${sttCnf(0,0,"freezeHome")}"><b style="${sttCnf(0,1,"freezeHome")}"></b></span></div>
+</div>
+</div>
+<div class="ytpro-group">
+<div class="ytpro-group-title">关于</div>
+<div class="ytpro-card">
+<div class="ytpro-row ytpro-row-nav" data-action="issues" role="button" tabindex="0"><span class="ytpro-lbl">反馈问题</span><span class="ytpro-chev"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+<div class="ytpro-row ytpro-row-nav" data-action="sponsor" role="button" tabindex="0"><span class="ytpro-lbl">成为赞助者</span><span class="ytpro-chev"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+</div>
+</div>
+<div class="ytpro-group">
+<div class="ytpro-note"><b>免责声明</b>：本项目为教育用途，演示如何向 WebView 注入 JavaScript 以提升使用效率。<br>源码见 <a href="https://www.youtube.com/redirect?q=https://github.com/prateek-chaubey/YTPRO">https://github.com/prateek-chaubey/YTPRO</a></div>
+</div>
+<div class="ytpro-footer">Made with
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.3l-1.1-1C6 14.9 3 12.2 3 8.9 3 6.3 5 4.3 7.5 4.3c1.6 0 3.1.8 4.5 2.3 1.4-1.5 2.9-2.3 4.5-2.3C19 4.3 21 6.3 21 8.9c0 3.3-3 6-7.9 10.4z"/></svg>
+</div>
+<div class="disableCodecs"></div>
+</div>`;
 
 
 document.body.appendChild(ytpSet);
@@ -1231,6 +1175,25 @@ ytpSet.appendChild(ytpSetI);
 
 
 document.getElementById("ytproUrlInput").addEventListener("keyup",searchUrl);
+
+/*关闭按钮与遮罩都走 history.back()；按钮必须先 stopPropagation，
+否则点击冒泡到遮罩会连续退两次历史。*/
+var ytproSheetClose=document.getElementById("ytproSheetClose");
+if(ytproSheetClose){
+  var ytproCloseSheet=function(ev){
+    ev.preventDefault();
+    ev.stopPropagation();
+    history.back();
+  };
+  ytproSheetClose.addEventListener("click",ytproCloseSheet);
+  ytproSheetClose.addEventListener("keydown",function(ev){
+    var k=ev.key;
+    var code=ev.keyCode||ev.which;
+    if(k==="Enter" || k===" " || k==="Spacebar" || code===13 || code===32){
+      ytproCloseSheet(ev);
+    }
+  });
+}
 
 
 
@@ -1286,16 +1249,12 @@ var actionsList={
   ytproHideStyle:(el,key)=>{
     ytproToggleHideStyle(key);
     el.style.background=ytproHideStyleState(key,0);
-    el.children[0].style.background=ytproHideStyleState(key,1);
-    if(ytproHideStyleState(key,1).indexOf("left:2px") > -1){ el.children[0].style.left="2px"; el.children[0].style.right="auto"; }
-    else{ el.children[0].style.right="2px"; el.children[0].style.left="auto"; }
+    el.children[0].setAttribute("style",ytproHideStyleState(key,1));
   },
   ytproSbCat:(el,key)=>{
     ytproToggleSbCat(key);
     el.style.background=ytproSbCatState(key,0);
-    el.children[0].style.background=ytproSbCatState(key,1);
-    if(ytproSbCatState(key,1).indexOf("left:2px") > -1){ el.children[0].style.left="2px"; el.children[0].style.right="auto"; }
-    else{ el.children[0].style.right="2px"; el.children[0].style.left="auto"; }
+    el.children[0].setAttribute("style",ytproSbCatState(key,1));
   }
 }
 
@@ -1379,47 +1338,87 @@ function ytproApplyViewport(){
   }
 }
 
+/*注入 UI 的单色令牌：取自 Yuno 的 DarkColors / LightColors。
+面板、操作条、浮层的样式值统一从这里取，避免各处各写一套颜色。*/
+function ytproUiTokens(){
+  if(isD){
+    return {bg:"#000000",surface:"#1C1C1E",raised:"#2C2C2E",outline:"#3A3A3C",
+      text:"#FFFFFF",sub:"#8E8E93",
+      trackOff:"#3A3A3C",trackOn:"#FFFFFF",knobOff:"#FFFFFF",knobOn:"#000000",
+      ghost:"rgba(255,255,255,.10)",solid:"#FFFFFF",solidFg:"#000000",scrim:"rgba(0,0,0,.60)"};
+  }
+  return {bg:"#FFFFFF",surface:"#F7F7F9",raised:"#F2F2F7",outline:"#E5E5EA",
+    text:"#000000",sub:"#6E6E73",
+    trackOff:"#E5E5EA",trackOn:"#000000",knobOff:"#FFFFFF",knobOn:"#FFFFFF",
+    ghost:"rgba(0,0,0,.06)",solid:"#000000",solidFg:"#FFFFFF",scrim:"rgba(0,0,0,.40)"};
+}
+function ytproSwTrack(on){ var p=ytproUiTokens(); return on?p.trackOn:p.trackOff; }
+function ytproSwKnob(on){
+  var p=ytproUiTokens();
+  return on ? ("background:"+p.knobOn+";left:auto;right:2px;")
+            : ("background:"+p.knobOff+";left:2px;right:auto;");
+}
+
+/*页面级主题：覆盖 YouTube 原生 CSS 变量，使首页/watch 信息区/Shorts 与注入 UI
+使用同一套单色令牌。播放器画面与原生控制条排除在外；选择器失配时只影响颜色，
+不改布局，静默降级。固定 id + head 注入，不进入 freezeHome 快照。*/
+function ytproApplyPageTheme(){
+  var id="ytproThemeStyle";
+  var old=document.getElementById(id);
+  var p=ytproUiTokens();
+  var vars=[
+    "--yt-spec-base-background:"+p.bg+";",
+    "--yt-spec-general-background-a:"+p.bg+";",
+    "--yt-spec-general-background-b:"+p.bg+";",
+    "--yt-spec-raised-background:"+p.surface+";",
+    "--yt-spec-raised-background-secondary:"+p.surface+";",
+    "--yt-spec-raised-background-tertiary:"+p.raised+";",
+    "--yt-spec-menu-background:"+p.surface+";",
+    "--yt-spec-text-primary:"+p.text+";",
+    "--yt-spec-text-secondary:"+p.sub+";",
+    "--yt-spec-text-disabled:"+p.sub+";",
+    "--yt-spec-icon-active:"+p.text+";",
+    "--yt-spec-icon-inactive:"+p.sub+";",
+    "--yt-spec-divider:"+p.outline+";",
+    "--yt-spec-badge-chip-background:"+p.raised+";",
+    "--yt-spec-brand-background-primary:"+p.surface+";"
+  ].join("");
+  var css="html{"+
+    vars+
+    "color:"+p.text+";background:"+p.bg+";}"+
+    "body{background:"+p.bg+";color:"+p.text+";}"+
+    "ytd-app,ytm-app{background:"+p.bg+";color:"+p.text+";}"+
+    "ytd-rich-item-renderer,ytm-rich-item-renderer,"+
+    "ytd-video-renderer,ytm-video-with-context-renderer,"+
+    "ytd-compact-video-renderer,ytd-comment-renderer,ytm-comment-renderer{"+
+      "color:"+p.text+";}"+
+    "#movie_player,#player-container-id,ytm-player-container{background:#000;}"+
+    "#ytproMainSDivE button,#ytproMainSDivE .ytpro-ab-btn,"+
+    "#ytproMainSDivE [role=button]{background:"+p.ghost+";color:"+p.text+";"+
+      "border:1px solid "+p.outline+";border-radius:12px;}";
+  if(old){
+    if(old.textContent!==css){ old.textContent=css; }
+    return;
+  }
+  var st=document.createElement("style");
+  st.id=id;
+  st.setAttribute("type","text/css");
+  st.textContent=css;
+  (document.head||document.documentElement).appendChild(st);
+}
+ytproApplyPageTheme();
+
 /*Set Configration*/
 function sttCnf(x,z,y){
-
-/*Way too complex to understand*/
-if(isD){
-var s=["#000","#717171","#fff"];
-}else{
-var s=["#fff","#909090","#151515"];
-}
-
-
-
 if(typeof y == "string"){
-
-if(localStorage.getItem(y) != "true"){
-if(z == 1){
-return `background:${s[0]};left:2px;`;
-}else{
-return `background:${s[1]};`;
+  var on=(localStorage.getItem(y) == "true");
+  if(z == 1){ return ytproSwKnob(on); }
+  return "background:"+ytproSwTrack(on)+";";
 }
-}else{
-if(z == 1){
-return `background:${s[0]};`;
-}else{
-return `background:${s[2]};`;
-}
-}
-}
-if(localStorage.getItem(z) == "true"){
-localStorage.setItem(z,"false");
-x.style.background=s[1];
-x.children[0].style.left="2px";
-x.children[0].style.background=s[0];
-}
-else{
-localStorage.setItem(z,"true");
-x.style.background=s[2];
-x.children[0].style.left="auto";
-x.children[0].style.right="2px";
-x.children[0].style.background=s[0];
-}
+var next=(localStorage.getItem(z) != "true");
+localStorage.setItem(z,next?"true":"false");
+x.style.background=ytproSwTrack(next);
+x.children[0].setAttribute("style",ytproSwKnob(next));
 
 if(z == "freezeHome"){
   if(localStorage.getItem("freezeHome") == "false"){ ytproClearHomeSnapshot(); }
@@ -1427,12 +1426,15 @@ if(z == "freezeHome"){
 }
 
 if(z == "ytproSpeedBtn"){
-/*off: drop the pill right away; on: the injector re-creates it on the next
-DOM mutation, and calling it here covers the case where nothing mutates*/
+/*2026-12-13 倍速入口统一：开关控制操作条倍速按钮与全屏倍速胶囊。
+off：立即移除两个入口与面板；on：由页面刷新/pkc 恢复。*/
 if(localStorage.getItem("ytproSpeedBtn") == "false"){
-ytproRemoveSpeedPill();
-}else{
-injectSpeedControls();
+  var sb=document.getElementById("ytproSpeedBarBtn");
+  if(sb){ sb.remove(); }
+  var sfab=document.getElementById("ytproFullSpeedFab");
+  if(sfab){ sfab.remove(); }
+  var sp=document.getElementById("ytproSpeedPanel");
+  if(sp){ sp.remove(); }
 }
 }
 
@@ -1658,6 +1660,8 @@ var YTProSpeed={
     var r=(typeof rate=="number")?rate:this.current;
     var p=document.getElementById("ytproSpeedPill");
     if(p){ p.textContent=r+"x"; }
+    var bar=document.getElementById("ytproSpeedBarBtn");
+    if(bar){ var sp=bar.querySelector("span"); if(sp){ sp.textContent=r+"x"; } else { bar.textContent=r+"x"; } bar.setAttribute("aria-label","当前 "+r+"x，选择播放倍速"); }
     var panel=document.getElementById("ytproSpeedPanel");
     if(panel){
       panel.querySelectorAll("[data-rate]").forEach(function(it){
@@ -2500,6 +2504,9 @@ try{document.querySelectorAll('dislike-button-view-model')[0].children[0].childr
 
 /*THE 0NE AND 0NLY FUNCTION*/
 async function pkc(){
+ytproApplyPageTheme();
+try{ ytproWatchBarPosition(); }catch(e){}
+try{ ytproFullSpeedSync(); }catch(e){}
 
 /*Download handoff (2026-10-25，项目所有者指令)：第三方优先，内置面板绝不作为默认路径。
 - 装有 YTDLnis → 直接 ACTION_SEND 给它（检测依赖 manifest 新增的 <queries> 声明：
@@ -2587,10 +2594,99 @@ if(document.getElementById("ytproMainDivE") == null){
 var ytproMainDivA=document.createElement("div");
 ytproMainDivA.setAttribute("id","ytproMainDivE");
 ytproMainDivA.setAttribute("style",`
-width:100%;display:block;min-height:50px;
+position:relative;left:auto;right:auto;bottom:auto;top:auto;width:100%;height:56px;
+z-index:2147483000;display:none;background:${ytproUiTokens().bg};
+box-shadow:0 1px 0 ${ytproUiTokens().outline};overflow-x:auto;overflow-y:hidden;
 `);
+document.body.appendChild(ytproMainDivA);
 
-insertAfter(document.getElementsByClassName('slim-video-action-bar-actions')[0],ytproMainDivA);
+/*位置策略：宿主存在时插入标题元数据之后（标题与评论之间），缺失时使用
+底部固定条兜底。只移动同一个节点，保留按钮与事件绑定。*/
+function ytproWatchBarPosition(){
+  try{
+    var bar=document.getElementById("ytproMainDivE");
+    if(!bar){ return; }
+    var fs=document.fullscreenElement||document.webkitFullscreenElement;
+    var pip=(typeof window.isPIP!=="undefined" && window.isPIP);
+    var watch=window.location.href.indexOf("youtube.com/watch")>-1;
+    if(!watch||fs||pip){
+      bar.style.display="none";
+      bar.style.position="fixed";bar.style.left="0";bar.style.right="0";bar.style.bottom="0";bar.style.top="auto";
+      return;
+    }
+    var host=ytproWatchBarHost();
+    if(host&&host.parentNode){
+      if(bar.parentNode!==host.parentNode||bar.previousSibling!==host){
+        host.parentNode.insertBefore(bar,host.nextSibling);
+      }
+      bar.style.display="block";
+      bar.style.position="relative";bar.style.left="auto";bar.style.right="auto";bar.style.bottom="auto";bar.style.top="auto";
+    }else{
+      if(bar.parentNode!==document.body){ document.body.appendChild(bar); }
+      bar.style.display="block";
+      bar.style.position="fixed";bar.style.left="0";bar.style.right="0";bar.style.bottom="0";bar.style.top="auto";
+    }
+  }catch(e){}
+}
+setInterval(ytproWatchBarPosition,250);
+
+
+/*watch 操作条挂载点（2026-12-13）：
+  目标位置 = 标题元数据与评论之间。当前 mweb 里标题属于
+  ytm-slim-video-metadata-section-renderer（父节点 div.watch-below-the-player），
+  插到该 section 之后即为「标题与评论/相关视频之间」。
+  旧锚点 slim-video-action-bar-actions / 新紧凑条类名仅作为不同版本 mweb 的备选；
+  不使用 ytm-app 作为回退（会挂到 body 末尾，页面底部不可见）。*/
+/*在祖先链中找指定 class 的节点（老 WebView 无 Element.closest，手工向上走）。*/
+function ytproHasAncestorClass(el,cls){
+  try{
+    var p=el;
+    while(p && p!==document.body){
+      if(p.className && String(p.className).indexOf(cls)>-1){ return true; }
+      p=p.parentElement;
+    }
+  }catch(e){}
+  return false;
+}
+
+function ytproWatchBarHost(){
+  /*ytm-slim-video-metadata-section-renderer 是自定义标签名，不是 class，必须用TagName。
+  关键（2026-12-13 复现修复）：页面里存在多个实例（顶部 ambient-topbar 内也有一个），
+  盲取 [0] 会把操作条挂到顶栏尾部（top>4000，页面底部不可见，其他视频全部复现）。
+  必须只取父链包含 watch-below-the-player 的那个实例——标题元数据真归属地。*/
+  var metas=document.getElementsByTagName("ytm-slim-video-metadata-section-renderer");
+  for(var i=0;i<metas.length;i++){
+    if(metas[i].parentNode && ytproHasAncestorClass(metas[i],"watch-below-the-player")){ return metas[i]; }
+  }
+  /*回退 1：标题元素向上爬到所属 section（也校验 watch-below-the-player）。*/
+  var byTitle=document.getElementsByClassName("ytVideoMetadataViewModelTitle")[0]
+      ||document.getElementsByClassName("slim-video-metadata-header")[0];
+  if(byTitle){
+    var p=byTitle;
+    while(p && p.tagName && p.tagName.toLowerCase()!=="ytm-slim-video-metadata-section-renderer"){ p=p.parentElement; }
+    if(p && p.parentNode && ytproHasAncestorClass(p,"watch-below-the-player")){ return p; }
+  }
+  /*回退 2：watch-below-the-player 的第一个子节点（标题区开头，总比页面底部好）。*/
+  var below=document.getElementsByClassName("watch-below-the-player")[0];
+  if(below && below.parentNode){ return below; }
+  var bar=document.getElementsByClassName("ytCompactifyVideoActionBarViewModelActionButtons")[0]
+      ||document.getElementsByClassName("slim-video-action-bar-actions")[0];
+  if(bar && bar.parentNode && !ytproHasAncestorClass(bar,"ambient-topbar")){ return bar; }
+  return null;
+}
+/*把已存在的操作条移动到正确位置（保留节点与事件绑定）。*/
+function ytproWatchBarRelocate(){
+  try{
+    var bar=document.getElementById("ytproMainDivE");
+    if(!bar){ return; }
+    var host=ytproWatchBarHost();
+    if(!host || !host.parentNode){ return; }
+    /*必须紧跟 host：仅判断同父容器不够（host 可能在深层容器）。*/
+    if(bar.parentNode===host.parentNode && bar.previousSibling===host){ return; }
+    host.parentNode.insertBefore(bar,host.nextSibling);
+    /*插完再校验一次位置；若被上游重排立刻带走，下轮 pkc 会再拉回。*/
+  }catch(e){}
+}
 
 var ytproMainDiv=document.createElement("div");
 if(ytproAbLegacy()){
@@ -2639,6 +2735,24 @@ function(){
 ytproSendToDownloader();
 });
 ytproBindBuiltinDownload(ytproDownVidElem);
+
+/*Speed Button：与播放器倍速共用 YTProSpeed 单一状态源，打开同一倍速面板。
+ytproSpeedBtn 开关（设置面板「倍速按钮」）关闭时隐藏。*/
+if(localStorage.getItem("ytproSpeedBtn") != "false"){
+var ytproSpeedBarElem;
+if(ytproAbLegacy()){
+  ytproSpeedBarElem=document.createElement("div");
+  sty(ytproSpeedBarElem);
+  ytproSpeedBarElem.textContent=YTProSpeed.current+"x 倍速";
+}else{
+  ytproSpeedBarElem=ytproAbItem(YTPRO_AB_INNER.speed,YTProSpeed.current+"x","选择播放倍速");
+}
+ytproSpeedBarElem.id="ytproSpeedBarBtn";
+ytproMainDiv.appendChild(ytproSpeedBarElem);
+ytproSpeedBarElem.addEventListener("click",function(){
+  ytproToggleSpeedFromBar(ytproSpeedBarElem);
+});
+}
 
 /*Copy / share helpers: current title + canonical URL.*/
 function ytproCurrentTitle(){
@@ -2778,14 +2892,15 @@ if(document.getElementById("ytproMainSDivE") == null){
 var ys=document.createElement("div");
 ys.setAttribute("id","ytproMainSDivE");
 ys.setAttribute("style",`width:50px;height:auto;position:relative;display:block;`);
+var ystk=ytproUiTokens();
 
 
 /*Download Button*/
 ysDown=document.createElement("div");
 ysDown.setAttribute("style",`
 height:48px;width:48px;display:flex;align-items:center;justify-content:center;
-filter:drop-shadow(0 0 1px #0009);
-border-radius:50%;
+border-radius:12px;background:${ystk.ghost};border:1px solid ${ystk.outline};
+color:${ystk.text};-webkit-tap-highlight-color:transparent;
 `);
 ysDown.innerHTML=downBtn.replaceAll(`${c}`,`#fff`).replace(`width="24"`,`width="30"`).replace(`height="24"`,`height="30"`);
 
@@ -2802,8 +2917,8 @@ ysHeart=document.createElement("div");
 ysHeart.setAttribute("style",`
 height:48px;width:48px;
 display:flex;align-items:center;justify-content:center;
-filter:drop-shadow(0 0 1px #0009);
-border-radius:50%;margin-bottom:0px;
+border-radius:12px;background:${ystk.ghost};border:1px solid ${ystk.outline};
+color:${ystk.text};-webkit-tap-highlight-color:transparent;
 `);
 
 
@@ -3672,10 +3787,10 @@ function ytproRemoveSpeedControls(){
 }
 
 function ytproRemoveSpeedPill(){
-  ["ytproSpeedPill","ytproSpeedPanel"].forEach(function(id){
-    var el=document.getElementById(id);
-    if(el){ el.remove(); }
-  });
+  /*只清旧顶栏胶囊残留；面板由操作条/全屏倍速入口管理，不在这里移除。
+  2026-12-13：旧实现连面板一起清，pkc 每轮调用会把刚打开的面板立刻删掉。*/
+  var pill=document.getElementById("ytproSpeedPill");
+  if(pill){ pill.remove(); }
 }
 
 var ytproAutohideObs=null;
@@ -3685,7 +3800,8 @@ function bindAutohideWatch(player){
     ytproFabsSync();
     if(player.classList.contains("ytp-autohide")){
       var panel=document.getElementById("ytproSpeedPanel");
-      if(panel){ panel.remove(); }
+      /*面板打开期间保留，避免用户还没点档位就被控制条自动隐藏移除。*/
+      if(panel){ try{ player.classList.remove("ytp-autohide"); }catch(e){} }
     }
   });
   ytproAutohideObs.observe(player,{attributes:true,attributeFilter:["class"]});
@@ -3694,12 +3810,15 @@ function bindAutohideWatch(player){
 function buildSpeedStrip(){
   var strip=document.createElement("div");
   strip.id="ytproSpeedPanel";
-  strip.setAttribute("style","position:absolute;z-index:2147483646;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-width:calc(100% - 24px);background:rgba(18,18,18,.95);border-radius:12px;padding:8px;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:auto;");
+  strip.setAttribute("style","position:absolute;z-index:2147483646;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;justify-content:center;background:rgba(18,18,18,.95);border-radius:16px;padding:10px 10px 2px 10px;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:auto;");
   YTPRO_SPEED_PRESETS.forEach(function(r){
     var it=document.createElement("div");
     it.setAttribute("data-rate",String(r));
     it.textContent=r+"x";
-    it.setAttribute("style","padding:7px 10px;border-radius:16px;font-size:13px;font-weight:600;color:#fff;background:rgba(255,255,255,.12);cursor:pointer;");
+    /*两行网格（每行 5 档）：固定项宽 56px，不依赖 gap（老 WebView 兼容）。
+    第 5、10 档取消右 margin，让 5 档恰好占满一行。*/
+    var mr=((YTPRO_SPEED_PRESETS.indexOf(r)+1)%5===0)?"0 0 8px 0":"0 4px 8px 4px";
+    it.setAttribute("style","width:56px;height:40px;line-height:40px;margin:"+mr+";border-radius:12px;font-size:14px;font-weight:600;color:#fff;background:rgba(255,255,255,.12);cursor:pointer;text-align:center;box-sizing:border-box;");
     it.addEventListener("click",function(e){
       e.stopPropagation();
       YTProSpeed.set(r);
@@ -3707,9 +3826,11 @@ function buildSpeedStrip(){
     });
     strip.appendChild(it);
   });
-  ["touchstart","click"].forEach(function(ev){
-    strip.addEventListener(ev,function(e){ e.stopPropagation(); },{capture:true,passive:ev=="touchstart"});
-  });
+  /*必须在冒泡阶段停止：capture 阶段在 strip 截断会让点击到不了子档位，
+  这正是“点击后无法确认倍速”的根因。冒泡阶段 target 先收到，再到 strip 停住，
+  既保留档位点击又阻止冒泡到 document 关闭器。*/
+  strip.addEventListener("click",function(e){ e.stopPropagation(); },false);
+  strip.addEventListener("touchstart",function(e){ e.stopPropagation(); },{passive:true});
   var closeStrip=function(){
     if(strip.parentNode){ strip.remove(); }
     document.removeEventListener("touchstart",onDocDown,true);
@@ -3764,15 +3885,23 @@ function injectSpeedControls(){
     return;
   }
 
-  /*锚点链必须同时覆盖两种播放器形态（2026-09-29 真机核实）：桌面形态用 .ytp-*；
-  m.youtube.com（App 实际加载的站点）用 .player-settings-icon /
-  .ytmClosedCaptioningButtonButton / .ytwAutonavToggleButtonHost。
-  只查桌面选择器会让锚点全为空，pill 在一次注入前就 return，永不出现。*/
+  /*2026-12-13 倍速入口统一：播放器顶栏胶囊已移除，入口为 watch 操作条
+  按钮（ytproSpeedBarBtn）与全屏 FAB 容器内的胶囊（ytproFullSpeedFab，
+  见 ytproFullSpeedSync），两者共用同一面板与 YTProSpeed 状态。*/
+  ytproRemoveSpeedPill();
+  return;
+}
+
+/*锚点链说明保留备查（顶栏胶囊已移除，不再使用）：桌面形态用 .ytp-*；
+m.youtube.com 用 .player-settings-icon / .ytmClosedCaptioningButtonButton /
+.ytwAutonavToggleButtonHost。mweb 顶栏胶囊需爬到 PLAYER-TOP-CONTROLS 行层
+插为行首元素，否则会撑破原生包装组件。若未来恢复顶栏胶囊，按此实现。*/
+function ytproSpeedPillLegacyInject_UNUSED(){
   var gear=document.querySelector(".ytp-settings-button")||document.querySelector(".player-settings-icon");
   var cc=document.querySelector(".ytp-subtitles-button")||document.querySelector(".ytmClosedCaptioningButtonButton");
   var auto=document.querySelector(".ytp-autonav-toggle-button")||document.querySelector(".ytwAutonavToggleButtonHost");
   var anchor=auto||cc||gear;
-  if(!anchor || !anchor.isConnected){ return; } /*controls hidden right now; the observer retries*/
+  if(!anchor || !anchor.isConnected){ return; }
 
   /*mweb 顶栏结构与桌面不同：三个原生按钮各住在一个按单按钮尺寸定做的包装组件里
   （player-autonav-toggle / 字幕开关组件 / 设置按钮的匿名 div）。旧实现把药丸插成
@@ -3830,7 +3959,7 @@ function injectSpeedControls(){
   var panel=document.getElementById("ytproSpeedPanel");
   if(panel){
     var player=ytproPlayerEl();
-    if(!pill.isConnected || (player && player.classList.contains("ytp-autohide"))){ panel.remove(); }
+    if(panel.getAttribute("data-mount")!=="bar" && !pill.isConnected){ panel.remove(); }
   }
 }
 
@@ -3899,19 +4028,12 @@ function ytproHideStylesApply(){
 }
 
 function ytproHideStyleState(k,part){
-  /*渲染 hideStyles JSON 开关的样式：part 0=轨道, 1=圆点*/
+  /*渲染 hideStyles JSON 开关的样式：part 0=轨道（裸颜色），1=圆点（完整声明）*/
   var cfg={};
   try{ cfg=JSON.parse(localStorage.getItem("ytpro_hideStyles")||"{}")||{}; }catch(e){ cfg={}; }
   var on=(cfg[k]===true);
-  if(isD){
-    var s=["#000","#717171","#fff"];
-  }else{
-    var s=["#fff","#909090","#151515"];
-  }
-  if(part==1){ /*圆点：开=靠右白底，关=靠左*/ 
-    return on?("background:"+s[0]+";right:2px;left:auto;"):("background:"+s[0]+";left:2px;right:auto;");
-  }
-  return on?("background:"+s[2]+";"):("background:"+s[1]+";");
+  if(part==1){ return ytproSwKnob(on); }
+  return ytproSwTrack(on);
 }
 
 function ytproToggleHideStyle(k){
@@ -3927,18 +4049,9 @@ function ytproToggleHideStyle(k){
 配色与 ytproHideStyleState 完全一致，避免面板内出现两种开关样式。*/
 function ytproSbCatState(k,part){
   var on=ytproSbCatEnabled(k);
-  if(isD){
-    var s=["#000","#717171","#fff"];
-  }else{
-    var s=["#fff","#909090","#151515"];
-  }
-  if(part==1){ /*圆点：开=靠右，关=靠左。返回完整声明串，供模板 style="..." 与下方 style 赋值共用*/
-    return on?("background:"+s[0]+";right:2px;left:auto;"):("background:"+s[0]+";left:2px;right:auto;");
-  }
-  /*轨道：只返回颜色值。面板模板会放进 style="background:<值>;"，
-  而点击处理里是 el.style.background=<值>——只有裸颜色两种用法都成立。
-  （早期返回 "background:<值>;" 整串，会被 style.background 静默忽略，导致轨道不刷新。）*/
-  return on?s[2]:s[1];
+  if(part==1){ /*圆点：开=靠右，关=靠左。返回完整声明串*/ return ytproSwKnob(on); }
+  /*轨道：只返回颜色值，供模板 background:${...} 与 el.style.background 共用*/
+  return ytproSwTrack(on);
 }
 
 function ytproToggleSbCat(k){
@@ -4167,12 +4280,43 @@ function injectMoreVidButton(){
   host.insertBefore(m,host.firstChild);
 }
 
+/*全屏倍速胶囊（2026-12-13，解决“全屏时无倍速入口”）：挂在 FAB 容器
+（全屏才创建、随控制条 autohide 显隐），复用同一倍速面板与 YTProSpeed
+状态，与操作条按钮、设置面板共享单一事实源，三处入口不冲突。
+设置面板「倍速按钮」开关关闭时不注入。*/
+function ytproFullSpeedSync(){
+  try{
+    if(localStorage.getItem("ytproSpeedBtn")=="false"){
+      var old=document.getElementById("ytproFullSpeedFab");
+      if(old){ old.remove(); }
+      return;
+    }
+    var fs=!!(document.fullscreenElement||document.webkitFullscreenElement);
+    if(!fs){
+      var g=document.getElementById("ytproFullSpeedFab");
+      if(g){ g.remove(); }
+      return;
+    }
+    var host=document.getElementById("ytproFullFabs");
+    if(!host){ host=ytproFabsHost(); }
+    if(!host){ return; }
+    if(document.getElementById("ytproFullSpeedFab")){ return; }
+    var s=ytproFab(YTPRO_AB_INNER.speed,"播放倍速",function(){
+      var btn=document.getElementById("ytproFullSpeedFab");
+      if(btn){ ytproToggleSpeedFromBar(btn); }
+    });
+    s.id="ytproFullSpeedFab";
+    host.appendChild(s);
+  }catch(e){}
+}
+
 function ytproFabsSync(){
   var host=document.getElementById("ytproFullFabs");
   if(typeof window.isPIP!=="undefined" && window.isPIP){ if(host){ host.remove(); } return; }
   var fs=!!(document.fullscreenElement||document.webkitFullscreenElement);
   if(!fs){ if(host && host.parentNode){ host.remove(); } return; }
   injectMoreVidButton();
+  ytproFullSpeedSync();
   /*injectMoreVidButton 会创建 host，必须重新读取（2026-12-01）：首次全屏时
   上面读到的 host 为 null，直接写 host.style 会抛 TypeError。*/
   host=document.getElementById("ytproFullFabs");
