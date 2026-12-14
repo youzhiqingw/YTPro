@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.26";
+var YTProVer="4.27";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -169,6 +169,43 @@ function ytproIsHomePath(){
   if(!p||p=="/"){ return true; }
   return ["/watch","/shorts","/results","/playlist","/channel","/account","/settings","/feed"].every(function(k){ return p.indexOf(k)<0; });
 }
+var ytproHomeRefreshLast=null;
+var ytproHomeRefreshTimer=null;
+function ytproModalOrSheetOpen(){
+  try{
+    if(typeof ytproModalOpen==="function" && ytproModalOpen()){ return true; }
+    var b=document.getElementById("bottom-sheet-container");
+    if(b && b.getBoundingClientRect().height>0){ return true; }
+  }catch(e){}
+  return false;
+}
+function ytproUpdateHomeRefresh(){
+  var enabled=false;
+  try{
+    enabled=ytproIsHomePath()
+      && (window.scrollY||0)<=0
+      && !(document.fullscreenElement||document.webkitFullscreenElement)
+      && !(typeof window.isPIP!=="undefined" && window.isPIP)
+      && !ytproModalOrSheetOpen();
+  }catch(e){ enabled=false; }
+  if(enabled===ytproHomeRefreshLast){ return; }
+  ytproHomeRefreshLast=enabled;
+  try{
+    if(window.Android && typeof Android.notifyHomeRefresh==="function"){
+      Android.notifyHomeRefresh(enabled);
+    }
+  }catch(e){}
+}
+function ytproUpdateHomeRefreshDebounced(){
+  if(ytproHomeRefreshTimer){ return; }
+  ytproHomeRefreshTimer=setTimeout(function(){
+    ytproHomeRefreshTimer=null;
+    ytproUpdateHomeRefresh();
+  },120);
+}
+window.addEventListener("scroll", ytproUpdateHomeRefreshDebounced, {passive:true});
+window.addEventListener("resize", ytproUpdateHomeRefreshDebounced);
+setTimeout(ytproUpdateHomeRefresh, 0);
 var touchStartY = 0;
 var isRefreshGesture = false;
 
@@ -404,9 +441,17 @@ var injectYtproSettingsEntry=(function(){
      反复调用，宽选择器曾把克隆行反复插进原生容器，造成页面级 DOM 抖动
      （2026-09-29 真机回归根因）。因此兜底绝不允许用宽选择器。*/
   var FBSEL='ytm-account-item, ytm-settings-row, ytm-composite-link';
-  function findPremiumRow(){
+  function findScope(){
     try{
-      var nodes=document.querySelectorAll(SEL);
+      return document.querySelector("ytm-single-column-browse-results-renderer")
+        || document.querySelector("ytm-browse")
+        || document.querySelector("ytm-app #content");
+    }catch(e){ return null; }
+  }
+  function findPremiumRow(scope){
+    if(!scope){ return null; }
+    try{
+      var nodes=scope.querySelectorAll(SEL);
       for(var i=0;i<nodes.length;i++){
         var el=nodes[i];
         if(!el.isConnected){ continue; }
@@ -420,9 +465,10 @@ var injectYtproSettingsEntry=(function(){
   /* 兜底行：Premium 行不存在时（已订阅 Premium、区域差异、页面改版）原来会让
      设置面板完全进不去。这里退化为「我的」页里第一个原生设置风格行，克隆它当
      入口。要求同一父节点下至少有两个同类行，避免误克隆内容卡片或长区块。*/
-  function findFallbackRow(){
+  function findFallbackRow(scope){
+    if(!scope){ return null; }
     try{
-      var nodes=document.querySelectorAll(FBSEL);
+      var nodes=scope.querySelectorAll(FBSEL);
       for(var i=0;i<nodes.length;i++){
         var el=nodes[i];
         if(!el.isConnected || !el.parentNode){ continue; }
@@ -446,7 +492,7 @@ var injectYtproSettingsEntry=(function(){
      2026-09-29 移动 UA 验证）。此时自建一行原生风格「YT PRO Settings」入口，
      插到媒体库内容容器顶部；配色走 YouTube 自身的 --yt-spec-* 变量，深浅色
      自适应。点击仍复用 #settings hash 路由打开现有面板，不新建打开链路。*/
-  function buildLibraryRow(){
+  function buildLibraryRow(scope){
     try{
       /*browser-sim 隔离（用户要求 2026-09-29）：模拟桩 bridge-stub.js 设置
         window.__YTPRO_BROWSER_SIM，真实 App 没有这个标志。「媒体库页顶部」兜底
@@ -454,7 +500,12 @@ var injectYtproSettingsEntry=(function(){
       if(window.__YTPRO_BROWSER_SIM){ return; }
       var p=window.location.pathname||"";
       if(p.indexOf("/feed/library")<0 && p.indexOf("/feed/you")<0){ return; }
-      var host=document.querySelector("ytm-single-column-browse-results-renderer");
+      var host=null;
+      try{
+        if(scope && scope.matches && scope.matches("ytm-single-column-browse-results-renderer")){ host=scope; }
+        else if(scope && scope.querySelector){ host=scope.querySelector("ytm-single-column-browse-results-renderer"); }
+      }catch(e){}
+      if(!host){ host=document.querySelector("ytm-single-column-browse-results-renderer"); }
       if(!host || !host.isConnected){ return; }
       var row=document.createElement("div");
       row.setAttribute("id","ytproSettingsEntry");
@@ -476,6 +527,16 @@ var injectYtproSettingsEntry=(function(){
     }catch(e){}
   }
   return function(){
+    var p=window.location.pathname||"";
+    if(p.indexOf("/feed/you")<0 && p.indexOf("/feed/library")<0){
+      try{
+        var stale=document.querySelectorAll("#ytproSettingsEntry");
+        for(var si=0;si<stale.length;si++){ stale[si].remove(); }
+      }catch(e){}
+      return;
+    }
+    var all=document.querySelectorAll("#ytproSettingsEntry");
+    for(var ai=1;ai<all.length;ai++){ try{ all[ai].remove(); }catch(e){} }
     var existing=document.getElementById("ytproSettingsEntry");
     if(existing && existing.isConnected){
       /* already injected; re-inject only if detached (Premium row was rebuilt).
@@ -486,20 +547,26 @@ var injectYtproSettingsEntry=(function(){
          (existing.previousSibling && existing.previousSibling.isConnected)){ return; }
       try{ existing.remove(); }catch(e){}
     }
-    var prem=findPremiumRow();
+    var scope=findScope();
+    if(!scope){ return; }
+    var prem=scope.querySelector("[data-ytpro-anchor='1']");
+    if(prem && !prem.isConnected){ prem=null; }
     var useFallback=false;
+    if(!prem){ prem=findPremiumRow(scope); }
     if(!prem){
-      prem=findFallbackRow();
+      prem=findFallbackRow(scope);
       useFallback=true;
       if(!prem){
         /* 第三级兜底：未登录的媒体库页自建行；不在媒体库页时保持静默返回 */
-        buildLibraryRow();
+        buildLibraryRow(scope);
         return;
       }
     }
     if(!prem.parentNode){ return; }
+    try{ prem.setAttribute("data-ytpro-anchor","1"); }catch(e){}
     var item=prem.cloneNode(true);
     item.setAttribute("id","ytproSettingsEntry");
+    try{ item.removeAttribute("data-ytpro-anchor"); }catch(e){}
     /* rename the label text, keep icon/chevron structure:
        - Premium 路径：替换匹配 "premium" 的文本节点（保持原有行为）；
        - 兜底路径：把最长的文本节点换成入口名 */
@@ -891,6 +958,109 @@ function ytproAbItem(inner,label,aria){
     }
   });
   return b;
+}
+
+/*原生收藏转发：查找并点击 YouTube 原生「保存到播放列表」按钮，
+不写本地 hearts。祖先白名单避免误点页面其他“保存”按钮。*/
+var YTPRO_NATIVE_SAVE_SCOPE=['ytd-menu-renderer','ytd-watch-metadata','ytm-slim-video-metadata-section-renderer','watch-below-the-player','ytwReelActionBarViewModelHost','reel-player-overlay-actions','ytm-watch','ytm-shorts'];
+function ytproNativeSaveInScope(el){
+  if(!el){ return false; }
+  var n=el;
+  while(n && n.nodeType===1){
+    var tag=(n.tagName||'').toLowerCase();
+    for(var i=0;i<YTPRO_NATIVE_SAVE_SCOPE.length;i++){
+      if(tag===YTPRO_NATIVE_SAVE_SCOPE[i]){ return true; }
+    }
+    if(n.classList){
+      for(var j=0;j<YTPRO_NATIVE_SAVE_SCOPE.length;j++){
+        try{ if(n.classList.contains(YTPRO_NATIVE_SAVE_SCOPE[j])){ return true; } }catch(e){}
+      }
+    }
+    n=n.parentElement;
+  }
+  return false;
+}
+function ytproNativeSaveClickable(el){
+  try{
+    if(!el || !el.isConnected || !ytproNativeSaveInScope(el)){ return false; }
+    if(el.disabled){ return false; }
+    if(el.getAttribute && el.getAttribute('aria-disabled')==='true'){ return false; }
+    var r=el.getBoundingClientRect();
+    if(!(r.width>0 && r.height>0)){ return false; }
+    var cs=window.getComputedStyle(el);
+    if(!cs || cs.display==='none' || cs.visibility==='hidden'){ return false; }
+    if(parseFloat(cs.opacity||'1') < 0.05){ return false; }
+    return true;
+  }catch(e){ return false; }
+}
+function ytproFindNativeSaveButton(){
+  var sels=[
+    'ytd-watch-metadata ytd-menu-renderer button[aria-label="保存到播放列表"]',
+    'ytd-menu-renderer button[aria-label="保存到播放列表"]',
+    'button[aria-label="保存到播放列表"]',
+    '[aria-label="保存到播放列表"]',
+    '[aria-label*="保存到播放列表"]',
+    '[aria-label*="儲存到播放清單"]',
+    '[aria-label*="Save to Playlist"]'
+  ];
+  for(var i=0;i<sels.length;i++){
+    try{
+      var nodes=document.querySelectorAll(sels[i]);
+      for(var j=0;j<nodes.length;j++){
+        if(ytproNativeSaveClickable(nodes[j])){ return nodes[j]; }
+      }
+    }catch(e){}
+  }
+  var words=['添加到播放列表','稍后观看','保存','Save to Playlist','Save'];
+  try{
+    var cands=document.querySelectorAll('button,[role="button"],yt-icon-button');
+    for(var k=0;k<cands.length;k++){
+      var el=cands[k];
+      var a=((el.getAttribute && el.getAttribute('aria-label'))||'').trim();
+      if(!a){ continue; }
+      var ok=false;
+      for(var w=0;w<words.length;w++){
+        if(a.indexOf(words[w])>-1){ ok=true; break; }
+      }
+      if(ok && ytproNativeSaveClickable(el)){ return el; }
+    }
+  }catch(e){}
+  return null;
+}
+function ytproTriggerNativeSave(){
+  var el=ytproFindNativeSaveButton();
+  if(!el){
+    try{ if(window.Android && typeof Android.showToast==='function'){ Android.showToast("未找到 YouTube 原生收藏按钮"); } }catch(e){}
+    return false;
+  }
+  try{ el.click(); return true; }
+  catch(e){
+    try{
+      var ev=document.createEvent("MouseEvents");
+      ev.initEvent("click", true, true);
+      el.dispatchEvent(ev);
+      return true;
+    }catch(e2){ return false; }
+  }
+}
+function ytproNativeSaveSaved(){
+  try{
+    var el=ytproFindNativeSaveButton();
+    if(!el){ return false; }
+    if(el.getAttribute('aria-pressed')==='true'){ return true; }
+    var a=(el.getAttribute('aria-label')||'');
+    return /已保存|已收藏|Saved/i.test(a);
+  }catch(e){ return false; }
+}
+function ytproRefreshFavLabel(btn){
+  if(!btn){ return; }
+  var saved=ytproNativeSaveSaved();
+  var label=saved?'已收藏':'收藏';
+  try{
+    var sp=btn.querySelector('span');
+    if(sp){ sp.textContent=label; }
+    btn.setAttribute('aria-label','YouTube 收藏 / 保存到播放列表');
+  }catch(e){}
 }
 
 /*宽度分档：<360 窄档（间距收紧），>=600 宽档（预留），其余标准。随 resize /
@@ -2311,9 +2481,11 @@ setTimeout(ytproNoAutoplay, 800);
 // MutationObserver 依赖 DOM 变化，纯 hash 或无 DOM 变更的跳转可能漏触发。
 window.addEventListener("popstate", function(){
   addSettingsTab();
+  ytproUpdateHomeRefreshDebounced();
 });
 window.addEventListener("yt-navigate-finish", function(){
   addSettingsTab();
+  ytproUpdateHomeRefreshDebounced();
   /*控制条渲染可能晚于导航完成事件，稍后重试（__ytproNoAutoplayDone 保证每页只干预一次）*/
   setTimeout(ytproNoAutoplay, 500);
   setTimeout(ytproNoAutoplay, 1500);
@@ -2854,18 +3026,18 @@ ytproMainDivA.appendChild(ytproMainDiv);
 /*Heart Button*/
 var ytproFavElem;
 if(ytproAbLegacy()){
-ytproFavElem=document.createElement("div");
-sty(ytproFavElem);
-if(!isHeart()){
-ytproFavElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="${c}" d="M19.66 3.99c-2.64-1.8-5.9-.96-7.66 1.1-1.76-2.06-5.02-2.91-7.66-1.1-1.4.96-2.28 2.58-2.34 4.29-.14 3.88 3.3 6.99 8.55 11.76l.1.09c.76.69 1.93.69 2.69-.01l.11-.1c5.25-4.76 8.68-7.87 8.55-11.75-.06-1.7-.94-3.32-2.34-4.28zM12.1 18.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg><span style="margin-left:8px">收藏<span>`;
+  ytproFavElem=document.createElement("div");
+  sty(ytproFavElem);
+  ytproFavElem.setAttribute("aria-label","YouTube 收藏 / 保存到播放列表");
+  ytproFavElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="${c}" d="M19.66 3.99c-2.64-1.8-5.9-.96-7.66 1.1-1.76-2.06-5.02-2.91-7.66-1.1-1.4.96-2.28 2.58-2.34 4.29-.14 3.88 3.3 6.99 8.55 11.76l.1.09c.76.69 1.93.69 2.69-.01l.11-.1c5.25-4.76 8.68-7.87 8.55-11.75-.06-1.7-.94-3.32-2.34-4.28zM12.1 18.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg><span style="margin-left:8px">收藏<span>`;
 }else{
-ytproFavElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="${c}" d="M13.35 20.13c-.76.69-1.93.69-2.69-.01l-.11-.1C5.3 15.27 1.87 12.16 2 8.28c.06-1.7.93-3.33 2.34-4.29 2.64-1.8 5.9-.96 7.66 1.1 1.76-2.06 5.02-2.91 7.66-1.1 1.41.96 2.28 2.59 2.34 4.29.14 3.88-3.3 6.99-8.55 11.76l-.1.09z"/></svg><span style="margin-left:8px">已收藏<span>`;
-}
-}else{
-ytproFavElem=ytproAbItem(YTPRO_AB_INNER.fav,isHeart()?"已收藏":"收藏","收藏 / 取消收藏");
+  ytproFavElem=ytproAbItem(YTPRO_AB_INNER.fav,ytproNativeSaveSaved()?"已收藏":"收藏","YouTube 收藏 / 保存到播放列表");
 }
 ytproMainDiv.appendChild(ytproFavElem);
-ytproFavElem.addEventListener("click",()=>{ytProHeart(ytproFavElem);});
+ytproFavElem.addEventListener("click",()=>{
+  ytproTriggerNativeSave();
+  setTimeout(function(){ ytproRefreshFavLabel(ytproFavElem); }, 400);
+});
 
 
 
@@ -3065,25 +3237,22 @@ ytproBindBuiltinDownload(ysDown);
 
 /*Heart Button*/
 ysHeart=document.createElement("div");
+ysHeart.setAttribute("role","button");
+ysHeart.setAttribute("aria-label","YouTube 收藏 / 保存到播放列表");
 ysHeart.setAttribute("style",`
 height:48px;width:48px;
 display:flex;align-items:center;justify-content:center;
 border-radius:12px;background:${ystk.ghost};border:1px solid ${ystk.outline};
 color:${ystk.text};-webkit-tap-highlight-color:transparent;
 `);
-
-
-if(!isHeart()){
 ysHeart.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="#fff" d="M19.66 3.99c-2.64-1.8-5.9-.96-7.66 1.1-1.76-2.06-5.02-2.91-7.66-1.1-1.4.96-2.28 2.58-2.34 4.29-.14 3.88 3.3 6.99 8.55 11.76l.1.09c.76.69 1.93.69 2.69-.01l.11-.1c5.25-4.76 8.68-7.87 8.55-11.75-.06-1.7-.94-3.32-2.34-4.28zM12.1 18.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg>`;
-}else{
-ysHeart.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="#fff" d="M13.35 20.13c-.76.69-1.93.69-2.69-.01l-.11-.1C5.3 15.27 1.87 12.16 2 8.28c.06-1.7.93-3.33 2.34-4.29 2.64-1.8 5.9-.96 7.66 1.1 1.76-2.06 5.02-2.91 7.66-1.1 1.41.96 2.28 2.59 2.34 4.29.14 3.88-3.3 6.99-8.55 11.76l-.1.09z"/></svg>`;
-}
-
-
 ysHeart.addEventListener("click",
 function(){
-ytProHeart(ysHeart);
+ytproTriggerNativeSave();
+setTimeout(function(){ ytproRefreshFavLabel(ysHeart); }, 400);
 });
+
+
 
 
 
@@ -3351,6 +3520,7 @@ function removePIP(){
 isPIP=false;
 pauseAllowed = true;
 try{ clearPipLayout(); }catch(err){}
+ytproUpdateHomeRefreshDebounced();
 var v=document.getElementsByClassName('video-stream')[0];
 if(v){ try{ v.style.removeProperty('object-fit'); }catch(err){} }
 try{ window.dispatchEvent(new Event('resize')); }catch(err){}
@@ -3398,6 +3568,7 @@ try{ applyPipLayout(); }catch(err){}
 try{ hidePipInjected(); }catch(err){}
 try{ window.dispatchEvent(new Event('resize')); }catch(err){}
 if(v){ try{ v.style.setProperty('object-fit','contain','important'); }catch(err){} }
+ytproUpdateHomeRefreshDebounced();
 
 }
 
@@ -3462,6 +3633,7 @@ document.addEventListener("fullscreenchange",function(){
   /*退全屏强制解锁：拦截层不残留（docs/design/全屏锁定.md 5 节路径②）*/
   ytproLockOff();
  }
+ ytproUpdateHomeRefreshDebounced();
  /*2026-10-25：进出全屏都重报方向并重放画面比例（自愈；也覆盖 webkit 前缀
  入口绕过 requestFullscreen 补丁的情况）*/
  ytproSyncFullscreen();

@@ -20,6 +20,7 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import android.view.MotionEvent;
 import android.os.SystemClock;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.youtube.pro.receivers.MediaCommandReceiver;
 import com.google.android.youtube.pro.webview.BinaryStreamManager;
@@ -42,6 +43,7 @@ public class MainActivity extends Activity {
     public boolean isPip = false;
 
     private YTProWebView web;
+    private SwipeRefreshLayout swipeRefresh;
     private YTProWebChromeClient chromeClient;
     private MediaCommandReceiver broadcastReceiver;
     private OnBackInvokedCallback backCallback;
@@ -67,6 +69,18 @@ public class MainActivity extends Activity {
      */
     private void load() {
         web = findViewById(R.id.web);
+        swipeRefresh = findViewById(R.id.swipeRefresh);
+        if (swipeRefresh != null) {
+            swipeRefresh.setEnabled(false);
+            swipeRefresh.setOnRefreshListener(() -> {
+                if (web == null) { swipeRefresh.setRefreshing(false); return; }
+                try {
+                    web.evaluateJavascript("try{ytproClearHomeSnapshot()}catch(e){}", null);
+                } catch (Exception ignored) {}
+                web.reload();
+                swipeRefresh.setRefreshing(false);
+            });
+        }
 
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -194,6 +208,14 @@ public class MainActivity extends Activity {
         if (chromeClient != null && chromeClient.isFullscreen()) {
             chromeClient.applyFullscreenOrientation();
         }
+    }
+
+    public void setHomeRefreshEnabled(final boolean enabled) {
+        runOnUiThread(() -> {
+            if (swipeRefresh == null) { return; }
+            swipeRefresh.setEnabled(enabled);
+            if (!enabled) { swipeRefresh.setRefreshing(false); }
+        });
     }
 
     @Override

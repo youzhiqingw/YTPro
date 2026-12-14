@@ -17,8 +17,8 @@ android {
         applicationId "com.google.android.youtube.pro"
         minSdkVersion 21
         targetSdkVersion 35
-        versionCode 29
-        versionName "4.26"
+        versionCode 30
+        versionName "4.27"
     }
 
     signingConfigs {
@@ -52,6 +52,7 @@ dependencies {
     // streaming (the native android.webkit.WebMessage does not expose the
     // binary ArrayBuffer API publicly). Lightweight and framework-maintained.
     implementation 'androidx.webkit:webkit:1.12.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
 
     // Unit tests for bridge-layer sanitization logic (e.g. safeFileName).
     // JUnit 4 + the local JVM test source set keeps these independent of a

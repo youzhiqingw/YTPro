@@ -339,6 +339,11 @@ public class WebAppInterface {
 	}
 
 	@JavascriptInterface
+	public void notifyHomeRefresh(boolean enabled) {
+		activity.setHomeRefreshEnabled(enabled);
+	}
+
+	@JavascriptInterface
 	public int getCutoutLeftDp() {
 		if (Build.VERSION.SDK_INT < 28) { return 0; }
 		try {

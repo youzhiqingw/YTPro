@@ -6,8 +6,13 @@
 	android:layout_height="match_parent"
 	android:orientation="vertical"
 	android:fitsSystemWindows="true">
-	<com.google.android.youtube.pro.webview.YTProWebView
-		android:id="@+id/web"
+	<androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+		android:id="@+id/swipeRefresh"
 		android:layout_width="match_parent"
-		android:layout_height="match_parent"/>
+		android:layout_height="match_parent">
+		<com.google.android.youtube.pro.webview.YTProWebView
+			android:id="@+id/web"
+			android:layout_width="match_parent"
+			android:layout_height="match_parent"/>
+	</androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 </LinearLayout>
