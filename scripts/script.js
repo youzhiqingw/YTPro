@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.25";
+var YTProVer="4.26";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -2153,6 +2153,15 @@ function ytproLockBindPill(p){
     }
   });
 }
+function ytproLockLeft(){
+  var safe=0;
+  try{
+    if(window.Android && typeof Android.getCutoutLeftDp === "function"){
+      safe=Android.getCutoutLeftDp() || 0;
+    }
+  }catch(e){}
+  return Math.max(16, Math.min(72, safe + 12));
+}
 /*pkc 轮询调用：维护胶囊显隐与拦截层兜底。显示条件：watch 页 + 全屏 + ytpro_lockBtn 开。
 非全屏胶囊隐藏（display:none，不移除 DOM）；锁定残留但条件不满足时强制解锁（设计
 文档 7 节兜底：watch/全屏/主动锁定三条件任一不满足即清理拦截层）。*/
@@ -2182,7 +2191,7 @@ function ytproLockMaintain(){
   if(!p){
     p=document.createElement("div");
     p.id="ytproLockPill";
-    p.setAttribute("style","position:absolute;left:16px;top:16px;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);z-index:2147483600;pointer-events:auto;");
+    p.setAttribute("style","position:absolute;left:16px;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);z-index:2147483600;pointer-events:auto;");
     /*键盘/读屏可达（2026-12-01）：补 role/aria-label/tabindex，与操作条一致。*/
     p.setAttribute("role","button");
     p.setAttribute("tabindex","0");
@@ -2197,7 +2206,20 @@ function ytproLockMaintain(){
     }
     player.appendChild(p);
   }
-  p.style.display="flex";
+  var overlay=document.getElementById("player-control-overlay");
+  var chromeHidden;
+  if(overlay && overlay.classList){
+    chromeHidden=!overlay.classList.contains("fadein");
+  }else{
+    var bg=document.querySelector(".player-controls-background");
+    chromeHidden=bg ? parseFloat(getComputedStyle(bg).opacity || "1") < 0.05 : true;
+  }
+  if(ytproAutohideObs && overlay && ytproAutohideOverlay!==overlay){
+    ytproAutohideObs.observe(overlay,{attributes:true,attributeFilter:["class"]});
+    ytproAutohideOverlay=overlay;
+  }
+  p.style.left=ytproLockLeft()+"px";
+  p.style.display=(window.__ytproLocked || !chromeHidden) ? "flex" : "none";
   p.innerHTML=ytproLockSvg(window.__ytproLocked);
 }
 
@@ -3014,6 +3036,8 @@ ytproAspectElem.addEventListener("click",cycleAspect);
 
 }else if(window.location.href.indexOf("youtube.com/shorts") > -1){
 
+/*Shorts 页不显示锁胶囊；主动维护清理从 watch 全屏切入时的残留（docs/design/全屏锁定.md 5 节路径③）*/
+try{ ytproLockMaintain(); }catch(e){}
 
 if(document.getElementById("ytproMainSDivE") == null){
 var ys=document.createElement("div");
@@ -3914,6 +3938,7 @@ function ytproRemoveSpeedControls(){
   });
   if(ytproAutohideObs){ ytproAutohideObs.disconnect(); }
   ytproAutohideObs=null;
+  ytproAutohideOverlay=null;
 }
 
 function ytproRemoveSpeedPill(){
@@ -3924,10 +3949,12 @@ function ytproRemoveSpeedPill(){
 }
 
 var ytproAutohideObs=null;
+var ytproAutohideOverlay=null;
 function bindAutohideWatch(player){
   if(ytproAutohideObs){ return; }
   ytproAutohideObs=new MutationObserver(function(){
     ytproFabsSync();
+    try{ ytproLockMaintain(); }catch(e){}
     if(player.classList.contains("ytp-autohide")){
       var panel=document.getElementById("ytproSpeedPanel");
       /*面板打开期间保留，避免用户还没点档位就被控制条自动隐藏移除。*/
@@ -3935,6 +3962,11 @@ function bindAutohideWatch(player){
     }
   });
   ytproAutohideObs.observe(player,{attributes:true,attributeFilter:["class"]});
+  var ytproAutohideOv=document.getElementById("player-control-overlay");
+  if(ytproAutohideOv){
+    ytproAutohideObs.observe(ytproAutohideOv,{attributes:true,attributeFilter:["class"]});
+    ytproAutohideOverlay=ytproAutohideOv;
+  }
 }
 
 function buildSpeedStrip(){

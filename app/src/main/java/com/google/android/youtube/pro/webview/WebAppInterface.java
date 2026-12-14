@@ -11,6 +11,8 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.provider.Settings;
 import android.util.Rational;
+import android.view.DisplayCutout;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -334,5 +336,23 @@ public class WebAppInterface {
 	@JavascriptInterface
 	public void reportPlaying(boolean playing) {
 		activity.isPlaying = playing;
+	}
+
+	@JavascriptInterface
+	public int getCutoutLeftDp() {
+		if (Build.VERSION.SDK_INT < 28) { return 0; }
+		try {
+			WindowInsets insets = activity.getWindow().getDecorView().getRootWindowInsets();
+			if (insets == null) { return 0; }
+			DisplayCutout cutout = insets.getDisplayCutout();
+			if (cutout == null) { return 0; }
+			int px = cutout.getSafeInsetLeft();
+			if (px <= 0) { return 0; }
+			float density = activity.getResources().getDisplayMetrics().density;
+			if (density <= 0f) { return 0; }
+			return Math.round(px / density);
+		} catch (Exception e) {
+			return 0;
+		}
 	}
 }
