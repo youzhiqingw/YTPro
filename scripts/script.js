@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.27";
+var YTProVer="4.28";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -960,107 +960,221 @@ function ytproAbItem(inner,label,aria){
   return b;
 }
 
-/*原生收藏转发：查找并点击 YouTube 原生「保存到播放列表」按钮，
-不写本地 hearts。祖先白名单避免误点页面其他“保存”按钮。*/
-var YTPRO_NATIVE_SAVE_SCOPE=['ytd-menu-renderer','ytd-watch-metadata','ytm-slim-video-metadata-section-renderer','watch-below-the-player','ytwReelActionBarViewModelHost','reel-player-overlay-actions','ytm-watch','ytm-shorts'];
-function ytproNativeSaveInScope(el){
-  if(!el){ return false; }
-  var n=el;
-  while(n && n.nodeType===1){
-    var tag=(n.tagName||'').toLowerCase();
-    for(var i=0;i<YTPRO_NATIVE_SAVE_SCOPE.length;i++){
-      if(tag===YTPRO_NATIVE_SAVE_SCOPE[i]){ return true; }
-    }
-    if(n.classList){
-      for(var j=0;j<YTPRO_NATIVE_SAVE_SCOPE.length;j++){
-        try{ if(n.classList.contains(YTPRO_NATIVE_SAVE_SCOPE[j])){ return true; } }catch(e){}
-      }
-    }
-    n=n.parentElement;
+/*云端播放列表通过当前 YouTube 页面会话请求，不持久化授权数据。*/
+var YTPRO_PLAYLIST_ENDPOINT="https://www.youtube.com/youtubei/v1/";
+var YTPRO_PLAYLIST_FETCH=window.fetch.bind(window);
+function ytproPlaylistConfig(){
+  var cfg=null;
+  try{ if(window.ytcfg && typeof window.ytcfg.get==="function"){ cfg=window.ytcfg; } }catch(e){}
+  var data=cfg && cfg.data_ ? cfg.data_ : {};
+  var context=cfg && typeof cfg.get==="function" ? cfg.get("INNERTUBE_CONTEXT") : null;
+  var key=cfg && typeof cfg.get==="function" ? cfg.get("INNERTUBE_API_KEY") : null;
+  var version=cfg && typeof cfg.get==="function" ? cfg.get("INNERTUBE_CLIENT_VERSION") : null;
+  if(!context){ context=data.INNERTUBE_CONTEXT; }
+  if(!key){ key=data.INNERTUBE_API_KEY; }
+  if(!version){ version=data.INNERTUBE_CLIENT_VERSION; }
+  if(!context || !key || !version){ throw new Error("YouTube 页面配置不可用，请刷新页面后重试"); }
+  var copy=JSON.parse(JSON.stringify(context));
+  copy.client=copy.client||{};
+  copy.client.clientName=copy.client.clientName||"WEB";
+  copy.client.clientVersion=version;
+  return {context:copy,key:String(key),version:String(version)};
+}
+function ytproPlaylistCookieFromString(cookie,name){
+  var parts=String(cookie||"").split(";");
+  for(var i=0;i<parts.length;i++){
+    var p=parts[i].trim();
+    var eq=p.indexOf("=");
+    if(eq>=0 && p.slice(0,eq).trim()===name){ return p.slice(eq+1).trim(); }
   }
-  return false;
+  return "";
 }
-function ytproNativeSaveClickable(el){
-  try{
-    if(!el || !el.isConnected || !ytproNativeSaveInScope(el)){ return false; }
-    if(el.disabled){ return false; }
-    if(el.getAttribute && el.getAttribute('aria-disabled')==='true'){ return false; }
-    var r=el.getBoundingClientRect();
-    if(!(r.width>0 && r.height>0)){ return false; }
-    var cs=window.getComputedStyle(el);
-    if(!cs || cs.display==='none' || cs.visibility==='hidden'){ return false; }
-    if(parseFloat(cs.opacity||'1') < 0.05){ return false; }
-    return true;
-  }catch(e){ return false; }
+function ytproPlaylistCookie(name){
+  return ytproPlaylistCookieFromString(document.cookie,name);
 }
-function ytproFindNativeSaveButton(){
-  var sels=[
-    'ytd-watch-metadata ytd-menu-renderer button[aria-label="保存到播放列表"]',
-    'ytd-menu-renderer button[aria-label="保存到播放列表"]',
-    'button[aria-label="保存到播放列表"]',
-    '[aria-label="保存到播放列表"]',
-    '[aria-label*="保存到播放列表"]',
-    '[aria-label*="儲存到播放清單"]',
-    '[aria-label*="Save to Playlist"]'
-  ];
-  for(var i=0;i<sels.length;i++){
-    try{
-      var nodes=document.querySelectorAll(sels[i]);
-      for(var j=0;j<nodes.length;j++){
-        if(ytproNativeSaveClickable(nodes[j])){ return nodes[j]; }
-      }
-    }catch(e){}
+function ytproPlaylistAuthorization(){
+  var cookie="";
+  try{ if(window.Android && typeof Android.getAllCookies==="function"){ cookie=Android.getAllCookies("https://www.youtube.com")||""; } }catch(e){}
+  var secret=ytproPlaylistCookieFromString(cookie,"SAPISID") || ytproPlaylistCookieFromString(cookie,"__Secure-3PAPISID") || ytproPlaylistCookie("SAPISID") || ytproPlaylistCookie("__Secure-3PAPISID");
+  if(!secret){ return Promise.reject(new Error("请先登录 YouTube 账号，然后重试")); }
+  if(!window.crypto || !window.crypto.subtle || typeof TextEncoder==="undefined"){
+    return Promise.reject(new Error("当前 WebView 不支持 YouTube 会话授权"));
   }
-  var words=['添加到播放列表','稍后观看','保存','Save to Playlist','Save'];
-  try{
-    var cands=document.querySelectorAll('button,[role="button"],yt-icon-button');
-    for(var k=0;k<cands.length;k++){
-      var el=cands[k];
-      var a=((el.getAttribute && el.getAttribute('aria-label'))||'').trim();
-      if(!a){ continue; }
-      var ok=false;
-      for(var w=0;w<words.length;w++){
-        if(a.indexOf(words[w])>-1){ ok=true; break; }
-      }
-      if(ok && ytproNativeSaveClickable(el)){ return el; }
-    }
-  }catch(e){}
-  return null;
+  var timestamp=Math.floor(Date.now()/1000);
+  var origin="https://www.youtube.com";
+  var bytes=new TextEncoder().encode(timestamp+" "+secret+" "+origin);
+  return window.crypto.subtle.digest("SHA-1",bytes).then(function(hash){
+    var hex="";
+    new Uint8Array(hash).forEach(function(b){ hex+=("0"+b.toString(16)).slice(-2); });
+    return "SAPISIDHASH "+timestamp+"_"+hex;
+  });
 }
-function ytproTriggerNativeSave(){
-  var el=ytproFindNativeSaveButton();
-  if(!el){
-    try{ if(window.Android && typeof Android.showToast==='function'){ Android.showToast("未找到 YouTube 原生收藏按钮"); } }catch(e){}
-    return false;
+function ytproPlaylistPost(endpoint,payload){
+  var cfg;
+  try{ cfg=ytproPlaylistConfig(); }catch(e){ return Promise.reject(e); }
+  return ytproPlaylistAuthorization().then(function(auth){
+    payload.context=cfg.context;
+    return YTPRO_PLAYLIST_FETCH(YTPRO_PLAYLIST_ENDPOINT+endpoint+"?key="+encodeURIComponent(cfg.key)+"&prettyPrint=false",{
+      method:"POST",credentials:"include",headers:{
+        "Content-Type":"application/json","Authorization":auth,
+        "X-Origin":"https://www.youtube.com","X-Goog-AuthUser":"0",
+        "X-Youtube-Client-Name":"1","X-Youtube-Client-Version":cfg.version
+      },body:JSON.stringify(payload)
+    });
+  }).then(function(response){
+    if(!response.ok){ throw new Error(response.status===401 || response.status===403 ? "YouTube 会话已失效，请重新登录后重试" : "YouTube 请求失败（"+response.status+"）"); }
+    return response.json();
+  }).then(function(data){
+    if(data && data.error){ throw new Error("YouTube 拒绝了此操作，请重新加载后重试"); }
+    return data;
+  });
+}
+function ytproPlaylistText(value){
+  if(typeof value==="string"){ return value; }
+  if(!value){ return ""; }
+  if(value.simpleText){ return value.simpleText; }
+  if(value.runs){ return value.runs.map(function(run){ return run.text||""; }).join(""); }
+  return "";
+}
+function ytproPlaylistWalk(value,visit){
+  if(!value || typeof value!=="object"){ return; }
+  if(Array.isArray(value)){
+    value.forEach(function(item){ ytproPlaylistWalk(item,visit); });
+    return;
   }
-  try{ el.click(); return true; }
-  catch(e){
-    try{
-      var ev=document.createEvent("MouseEvents");
-      ev.initEvent("click", true, true);
-      el.dispatchEvent(ev);
-      return true;
-    }catch(e2){ return false; }
+  Object.keys(value).forEach(function(key){
+    var child=value[key];
+    visit(key,child);
+    if(child && typeof child==="object"){ ytproPlaylistWalk(child,visit); }
+  });
+}
+function ytproPlaylistReadAccount(){
+  return ytproPlaylistPost("browse",{browseId:"FEplaylist_aggregation"}).then(function(data){
+    var found={};
+    ytproPlaylistWalk(data,function(key,obj){
+      if(key!=="gridPlaylistRenderer" && key!=="playlistRenderer" && key!=="lockupViewModel"){ return; }
+      if(!obj || typeof obj!=="object"){ return; }
+      var id=key==="lockupViewModel" ? obj.contentId : obj.playlistId;
+      if(!id || id==="WL" || id==="LL" || found[id]){ return; }
+      var meta=obj.metadata && obj.metadata.lockupMetadataViewModel;
+      var title=key==="lockupViewModel" ? ytproPlaylistText(meta && meta.title && meta.title.content) : ytproPlaylistText(obj.title);
+      found[id]={id:id,title:title||"未命名播放列表"};
+    });
+    return Object.keys(found).map(function(id){ return found[id]; });
+  });
+}
+function ytproPlaylistReadChoices(videoId){
+  return ytproPlaylistPost("playlist/get_add_to_playlist",{videoIds:[videoId],excludeWatchLater:false}).then(function(data){
+    var found={};
+    ytproPlaylistWalk(data,function(key,obj){
+      if(key!=="playlistAddToOptionRenderer" || !obj || !obj.playlistId){ return; }
+      var id=obj.playlistId;
+      if(id==="WL" || id==="LL" || found[id]){ return; }
+      found[id]={id:id,title:ytproPlaylistText(obj.title)||"未命名播放列表",contains:obj.containsSelectedVideos==="ALL"};
+    });
+    return Object.keys(found).map(function(id){ return found[id]; });
+  });
+}
+function ytproPlaylistVideoId(){
+  try{
+    var id=new URLSearchParams(window.location.search).get("v");
+    if(id){ return id; }
+    var m=window.location.pathname.match(/\/shorts\/([a-zA-Z0-9_-]{11})/);
+    return m ? m[1] : "";
+  }catch(e){ return ""; }
+}
+function ytproPlaylistEscape(value){
+  return String(value||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function ytproPlaylistShowMessage(root,text,isError){
+  var status=root.querySelector("[data-playlist-status]");
+  if(status){ status.textContent=text||""; status.style.color=isError ? "#e53935" : ""; }
+  var retry=root.querySelector("[data-playlist-retry]");
+  if(retry){ retry.style.display=isError ? "block" : "none"; }
+}
+function ytproPlaylistRender(root,lists,mode){
+  var host=root.querySelector("[data-playlist-list]");
+  if(!host){ return; }
+  if(!lists.length){ host.innerHTML='<div class="ytpro-playlist-empty">暂无播放列表</div>'; return; }
+  host.innerHTML=lists.map(function(item){
+    var state=mode==="select" ? (item.contains ? "已包含" : "加入") : "";
+    return '<button type="button" class="ytpro-playlist-item" data-playlist-id="'+ytproPlaylistEscape(item.id)+'" data-contained="'+(item.contains?"1":"0")+'"><span>'+ytproPlaylistEscape(item.title)+'</span><span class="ytpro-playlist-state">'+state+'</span></button>';
+  }).join("");
+}
+function ytproPlaylistOpen(mode,videoId){
+  var old=document.getElementById("ytproPlaylistPanel");
+  if(old){ old.remove(); }
+  var tk=ytproUiTokens();
+  var root=document.createElement("div");
+  root.id="ytproPlaylistPanel";
+  root.setAttribute("role","dialog");
+  root.setAttribute("aria-modal","true");
+  root.innerHTML='<style>#ytproPlaylistPanel{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;background:'+tk.scrim+';display:flex;align-items:flex-end;justify-content:center;color:'+tk.text+';font-family:Roboto,Arial,sans-serif}#ytproPlaylistPanel *{box-sizing:border-box}#ytproPlaylistPanel .ytpro-playlist-sheet{width:100%;max-width:560px;max-height:88%;display:flex;flex-direction:column;background:'+tk.bg+';border-radius:24px 24px 0 0;overflow:hidden;padding-bottom:12px}#ytproPlaylistPanel .ytpro-playlist-head{height:56px;flex:0 0 56px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid '+tk.outline+'}#ytproPlaylistPanel .ytpro-playlist-title{font-size:17px;font-weight:600;flex:1}#ytproPlaylistPanel .ytpro-playlist-close{border:0;background:transparent;color:'+tk.text+';font-size:24px;width:40px;height:40px}#ytproPlaylistPanel .ytpro-playlist-body{overflow:auto;padding:16px;-webkit-overflow-scrolling:touch}#ytproPlaylistPanel .ytpro-playlist-status{font-size:13px;color:'+tk.sub+';min-height:20px;margin:0 0 8px}#ytproPlaylistPanel .ytpro-playlist-item{width:100%;min-height:52px;display:flex;align-items:center;justify-content:space-between;text-align:left;border:0;border-bottom:1px solid '+tk.outline+';background:transparent;color:'+tk.text+';font-size:15px;padding:8px 4px}#ytproPlaylistPanel .ytpro-playlist-state{color:'+tk.sub+';margin-left:12px;font-size:13px}#ytproPlaylistPanel .ytpro-playlist-empty{padding:20px 4px;color:'+tk.sub+'}#ytproPlaylistPanel .ytpro-playlist-form{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}#ytproPlaylistPanel input,#ytproPlaylistPanel select{height:44px;border:0;border-radius:12px;background:'+tk.raised+';color:'+tk.text+';padding:0 12px;font-size:14px}#ytproPlaylistPanel input{flex:1 1 160px;min-width:120px}#ytproPlaylistPanel select{flex:1 1 110px}#ytproPlaylistPanel .ytpro-playlist-create{height:44px;border:0;border-radius:12px;background:'+tk.solid+';color:'+tk.solidFg+';padding:0 16px;font-weight:600}</style><section class="ytpro-playlist-sheet"><header class="ytpro-playlist-head"><b class="ytpro-playlist-title">'+(mode==="select"?"保存到播放列表":"我的播放列表")+'</b><button type="button" class="ytpro-playlist-close" aria-label="关闭">×</button></header><div class="ytpro-playlist-body"><div class="ytpro-playlist-status" data-playlist-status>正在读取播放列表…</div><button type="button" data-playlist-retry style="display:none">重新加载</button><div data-playlist-list></div><form class="ytpro-playlist-form"><input name="title" maxlength="150" placeholder="新播放列表名称" aria-label="新播放列表名称"><select name="privacy" aria-label="隐私"><option value="PRIVATE">私人</option><option value="UNLISTED">不公开</option><option value="PUBLIC">公开</option></select><button class="ytpro-playlist-create" type="submit">创建</button></form></div></section>';
+  var fsEl=document.fullscreenElement||document.webkitFullscreenElement;
+  (fsEl||document.body).appendChild(root);
+  function close(){ if(root.parentNode){ root.remove(); } }
+  root.querySelector(".ytpro-playlist-close").addEventListener("click",close);
+  root.querySelector("[data-playlist-retry]").addEventListener("click",function(){
+    ytproPlaylistShowMessage(root,"正在重新加载…",false);
+    (mode==="select" ? ytproPlaylistReadChoices(videoId) : ytproPlaylistReadAccount()).then(function(lists){
+      ytproPlaylistRender(root,lists,mode);
+      ytproPlaylistShowMessage(root,"",false);
+    }).catch(function(err){ ytproPlaylistShowMessage(root,err.message||"读取失败，请重试",true); });
+  });
+  root.addEventListener("click",function(ev){ if(ev.target===root){ close(); } });
+  root.querySelector(".ytpro-playlist-form").addEventListener("submit",function(ev){
+    ev.preventDefault();
+    var form=ev.currentTarget;
+    var input=form.elements.title;
+    var title=input.value.trim();
+    if(!title){ ytproPlaylistShowMessage(root,"请输入播放列表名称",true); return; }
+    var submit=form.querySelector("button");
+    submit.disabled=true;
+    ytproPlaylistShowMessage(root,"正在创建…",false);
+    var payload={title:title,privacyStatus:form.elements.privacy.value};
+    var created=false;
+    ytproPlaylistPost("playlist/create",payload).then(function(data){
+      if(!data.playlistId){ throw new Error("YouTube 未返回新播放列表信息，请重新加载列表"); }
+      created=true;
+      input.value="";
+      return mode==="select" ? ytproPlaylistReadChoices(videoId) : ytproPlaylistReadAccount();
+    }).then(function(lists){
+      ytproPlaylistRender(root,lists,mode);
+      ytproPlaylistShowMessage(root,"播放列表已创建",false);
+    }).catch(function(err){
+      ytproPlaylistShowMessage(root,created?"播放列表已创建，但列表刷新失败，请重试":(err.message||"创建失败，请重试"),true);
+    }).then(function(){ submit.disabled=false; });
+  });
+  root.querySelector("[data-playlist-list]").addEventListener("click",function(ev){
+    var button=ev.target.closest("[data-playlist-id]");
+    if(!button || mode!=="select" || button.disabled){ return; }
+    var id=button.getAttribute("data-playlist-id");
+    var wasContained=button.getAttribute("data-contained")==="1";
+    button.disabled=true;
+    ytproPlaylistShowMessage(root,wasContained?"正在移出…":"正在加入…",false);
+    var action=wasContained ? {action:"ACTION_REMOVE_VIDEO_BY_VIDEO_ID",removedVideoId:videoId} : {action:"ACTION_ADD_VIDEO",addedVideoId:videoId};
+    ytproPlaylistPost("browse/edit_playlist",{playlistId:id,actions:[action]}).then(function(data){
+      if(data && data.error){ throw new Error("YouTube 拒绝了此操作，请重新加载后重试"); }
+      return ytproPlaylistReadChoices(videoId);
+    }).then(function(lists){
+      ytproPlaylistRender(root,lists,mode);
+      ytproPlaylistShowMessage(root,wasContained?"已从播放列表移除":"已加入播放列表",false);
+    }).catch(function(err){
+      button.disabled=false;
+      ytproPlaylistShowMessage(root,err.message||"操作失败，请重新加载",true);
+    });
+  });
+  if(mode==="select" && !videoId){
+    ytproPlaylistShowMessage(root,"未能识别当前视频",true);
+    return;
   }
+  (mode==="select" ? ytproPlaylistReadChoices(videoId) : ytproPlaylistReadAccount()).then(function(lists){
+    ytproPlaylistRender(root,lists,mode);
+    ytproPlaylistShowMessage(root,"",false);
+  }).catch(function(err){ ytproPlaylistShowMessage(root,err.message||"读取失败，请重试",true); });
 }
-function ytproNativeSaveSaved(){
-  try{
-    var el=ytproFindNativeSaveButton();
-    if(!el){ return false; }
-    if(el.getAttribute('aria-pressed')==='true'){ return true; }
-    var a=(el.getAttribute('aria-label')||'');
-    return /已保存|已收藏|Saved/i.test(a);
-  }catch(e){ return false; }
-}
-function ytproRefreshFavLabel(btn){
-  if(!btn){ return; }
-  var saved=ytproNativeSaveSaved();
-  var label=saved?'已收藏':'收藏';
-  try{
-    var sp=btn.querySelector('span');
-    if(sp){ sp.textContent=label; }
-    btn.setAttribute('aria-label','YouTube 收藏 / 保存到播放列表');
-  }catch(e){}
+function ytproPlaylistRefreshButton(btn){
+  if(btn){ btn.addEventListener("click",function(){ ytproPlaylistOpen("select",ytproPlaylistVideoId()); }); }
 }
 
 /*宽度分档：<360 窄档（间距收紧），>=600 宽档（预留），其余标准。随 resize /
@@ -1100,23 +1214,6 @@ function ytproAbAspectAria(){
   var m=aspectMode();
   return "画面比例："+(m==="fill"?"填充":(m==="crop"?"裁剪":"适应"))+"（点击切换）";
 }
-/*收藏按钮点击后的重绘模板：新样式目标走 stroke 图标（状态只靠标签区分，图标
-族不混用）；旧目标（Shorts 页 ysHeart，无 ytpro-ab-btn 类）走原 fill 模板。*/
-function ytproAbHeartHTML(x,hearted){
-  if(x && String(x.className||"").indexOf("ytpro-ab-btn")>-1){
-    return ytproAbIcon(YTPRO_AB_INNER.fav)+'<span>'+(hearted?"已收藏":"收藏")+'</span>';
-  }
-  var inShorts=window.location.href.indexOf('youtube.com/shorts')>-1;
-  var fc=inShorts?"#fff":c;
-  var h=inShorts?"":('<span style="margin-left:8px">'+(hearted?"已收藏":"收藏")+'<span>');
-  var pd=hearted
-    ?"M13.35 20.13c-.76.69-1.93.69-2.69-.01l-.11-.1C5.3 15.27 1.87 12.16 2 8.28c.06-1.7.93-3.33 2.34-4.29 2.64-1.8 5.9-.96 7.66 1.1 1.76-2.06 5.02-2.91 7.66-1.1 1.41.96 2.28 2.59 2.34 4.29.14 3.88-3.3 6.99-8.55 11.76l-.1.09z"
-    :"M19.66 3.99c-2.64-1.8-5.9-.96-7.66 1.1-1.76-2.06-5.02-2.91-7.66-1.1-1.4.96-2.28 2.58-2.34 4.29-.14 3.88 3.3 6.99 8.55 11.76l.1.09c.76.69 1.93.69 2.69-.01l.11-.1c5.25-4.76 8.68-7.87 8.55-11.75-.06-1.7-.94-3.32-2.34-4.28zM12.1 18.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z";
-  return '<svg xmlns="http://www.w3.org/2000/svg" height="24" width="24" viewBox="0 0 24 24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="'+fc+'" d="'+pd+'"/></svg>'+h;
-}
-
-
-
 /*Get Codecs*/
 function getYTPROCodecs(){
 var t=`<p style="text-align:center;font-size:14px;">此功能为实验性，配置不当可能导致 YTPro 异常。默认启用全部编解码器，点击下方按钮即可切换。</p><br> <vc  style="font-size:14px;">视频编解码器</vc><br>`;
@@ -1256,7 +1353,7 @@ ytpSetI.innerHTML+=`
 <div class="ytpro-group">
 <div class="ytpro-group-title">快捷入口</div>
 <div class="ytpro-card">
-<div class="ytpro-row ytpro-row-nav" data-action="hearts" role="button" tabindex="0"><span class="ytpro-lbl">喜欢的视频</span><span class="ytpro-chev"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+<div class="ytpro-row ytpro-row-nav" data-action="playlists" role="button" tabindex="0"><span class="ytpro-lbl">我的播放列表</span><span class="ytpro-chev"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
 <div class="ytpro-row ytpro-row-nav" data-action="checkUpdate" role="button" tabindex="0"><span class="ytpro-lbl">检查更新</span><span class="ytpro-chev"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
 </div>
 </div>
@@ -1365,8 +1462,8 @@ var actionsList={
   follow:()=>{
     Android.oplink("https://www.instagram.com/habitius.daily");
   },
-  hearts:()=>{
-    window.location.hash='#hearts';
+  playlists:()=>{
+    ytproPlaylistOpen("manage","");
   },
   checkUpdate:()=>{
     checkUpdates();
@@ -1443,6 +1540,16 @@ ytpSetI.querySelector(".disableCodecs").addEventListener("click",(e)=>{
 }
 
 
+
+function navigateInternalYtMweb(videoId){
+  window.location.hash="";
+  var link=document.createElement("a");
+  link.href="/watch?v="+encodeURIComponent(videoId);
+  link.style.display="none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
 
 function searchUrl(e){
   
@@ -3028,16 +3135,13 @@ var ytproFavElem;
 if(ytproAbLegacy()){
   ytproFavElem=document.createElement("div");
   sty(ytproFavElem);
-  ytproFavElem.setAttribute("aria-label","YouTube 收藏 / 保存到播放列表");
+  ytproFavElem.setAttribute("aria-label","保存到 YouTube 播放列表");
   ytproFavElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="${c}" d="M19.66 3.99c-2.64-1.8-5.9-.96-7.66 1.1-1.76-2.06-5.02-2.91-7.66-1.1-1.4.96-2.28 2.58-2.34 4.29-.14 3.88 3.3 6.99 8.55 11.76l.1.09c.76.69 1.93.69 2.69-.01l.11-.1c5.25-4.76 8.68-7.87 8.55-11.75-.06-1.7-.94-3.32-2.34-4.28zM12.1 18.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg><span style="margin-left:8px">收藏<span>`;
 }else{
-  ytproFavElem=ytproAbItem(YTPRO_AB_INNER.fav,ytproNativeSaveSaved()?"已收藏":"收藏","YouTube 收藏 / 保存到播放列表");
+  ytproFavElem=ytproAbItem(YTPRO_AB_INNER.fav,"收藏","保存到 YouTube 播放列表");
 }
 ytproMainDiv.appendChild(ytproFavElem);
-ytproFavElem.addEventListener("click",()=>{
-  ytproTriggerNativeSave();
-  setTimeout(function(){ ytproRefreshFavLabel(ytproFavElem); }, 400);
-});
+ytproPlaylistRefreshButton(ytproFavElem);
 
 
 
@@ -3238,7 +3342,7 @@ ytproBindBuiltinDownload(ysDown);
 /*Heart Button*/
 ysHeart=document.createElement("div");
 ysHeart.setAttribute("role","button");
-ysHeart.setAttribute("aria-label","YouTube 收藏 / 保存到播放列表");
+ysHeart.setAttribute("aria-label","保存到 YouTube 播放列表");
 ysHeart.setAttribute("style",`
 height:48px;width:48px;
 display:flex;align-items:center;justify-content:center;
@@ -3246,11 +3350,7 @@ border-radius:12px;background:${ystk.ghost};border:1px solid ${ystk.outline};
 color:${ystk.text};-webkit-tap-highlight-color:transparent;
 `);
 ysHeart.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="#fff" d="M19.66 3.99c-2.64-1.8-5.9-.96-7.66 1.1-1.76-2.06-5.02-2.91-7.66-1.1-1.4.96-2.28 2.58-2.34 4.29-.14 3.88 3.3 6.99 8.55 11.76l.1.09c.76.69 1.93.69 2.69-.01l.11-.1c5.25-4.76 8.68-7.87 8.55-11.75-.06-1.7-.94-3.32-2.34-4.28zM12.1 18.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg>`;
-ysHeart.addEventListener("click",
-function(){
-ytproTriggerNativeSave();
-setTimeout(function(){ ytproRefreshFavLabel(ysHeart); }, 400);
-});
+ytproPlaylistRefreshButton(ysHeart);
 
 
 
@@ -3288,198 +3388,6 @@ try{ ytproLockMaintain(); }catch(e){}
 
 
 setInterval(pkc,250);
-
-
-
-
-
-/*SHOW HEARTS*/
-async function showHearts(){
-var ytproH=document.createElement("div");
-var ytproHh=document.createElement("div");
-ytproHh.setAttribute("id","heartytprodiv");
-ytproH.setAttribute("id","outerheartsdiv");
-ytproH.setAttribute("style",`
-height:100%;width:100%;position:fixed;top:0;left:0;
-display:flex;justify-content:center;
-background:rgba(0,0,0,0.4);
-z-index:99;
-`);
-
-ytproHh.setAttribute("style",`
-height:50%;width:85%;overflow:auto;background:${isD ? "#212121" : "#f1f1f1"};
-position:absolute;bottom:20px;
-z-index:9;padding:20px;text-align:center;border-radius:25px;text-align:center;
-`);
-ytproHh.innerHTML=`<style>#heartytprodiv a{text-decoration:none;} #heartytprodiv li{list-style:none; display:flex;align-items:center;border-radius:15px;padding:0px;background:${d};margin:5px;}</style>`;
-ytproHh.innerHTML+="喜欢的视频<ul id='listurl'>";
-
-
-ytproHh.innerHTML+="<style>.thum{height:70px;border-radius:5px;}.thum img{float:left;height:70px;width:125px;border-radius:15px 0 0 15px;flex-shrink: 0;}</style>";
-
-document.body.appendChild(ytproH);
-ytproH.appendChild(ytproHh);
-
-ytproH.addEventListener("click",
-function(ev){
-if(!event.composedPath().includes(ytproHh)){
-history.back();
-}
-});
-
-
-
-if(localStorage.getItem("hearts") == null){
-ytproHh.innerHTML+="暂无收藏视频";
-}else{
-
-var v=JSON.parse(localStorage.getItem("hearts"));
-
-if(Object.keys(v).length === 0){
-return ytproHh.innerHTML+="暂无收藏视频";
-}
-
-for(var n=Object.keys(v).length - 1; n >  -1 ; n--){
-var x=Object.keys(v)[n];
-ytproHh.innerHTML+=`<li class="thum" >
-<img data-action="navigateInternalYtMweb" data-id="${x}" style="object-fit:contain;" src="${v[x].thumb}" ><br>
-<div style="width:calc(100% - 170px);margin-left:5px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical; -webkit-line-clamp:3;overflow:hidden;text-overflow:ellipsis;" data-action="navigateInternalYtMweb" data-id="${x}" >${v[x].title}</div>
-<div style="width:calc(100% - (100% - 35px))">
-<svg data-action="remHeart" data-id="${x}" xmlns="http://www.w3.org/2000/svg" width="20" height="20" style="margin-left:0px;" fill="#f24" class="bi bi-x-circle-fill" viewBox="0 0 16 16">
-<path d="M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0zM5.354 4.646a.5.5 0 1 0-.708.708L7.293 8l-2.647 2.646a.5.5 0 0 0 .708.708L8 8.707l2.646 2.647a.5.5 0 0 0 .708-.708L8.707 8l2.647-2.646a.5.5 0 0 0-.708-.708L8 7.293 5.354 4.646z"/>
-</svg>
-</span>
-</div>
-</li>`;
-await new Promise(r => setTimeout(r, 1));
-}
-
-
-ytproHh.addEventListener("click",(e)=>{
-  var el=e.target.closest("[data-action]");
-  
-  if(!el) return;
-  if(el.dataset.action == "navigateInternalYtMweb"){
-    navigateInternalYtMweb(el.dataset.id);
-  }else if(el.dataset.action == "remHeart"){
-    remHeart(el,el.dataset.id);
-  }
-  
-});
-
-}
-
-
-
-
-
-}
-
-
-function navigateInternalYtMweb(videoId) {
-    window.location.hash="";
-    const link = document.createElement('a');
-    link.href = `/watch?v=${videoId}`;
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-}
-
-
-/*Dil hata diya vro*/
-function remHeart(y,x){
-if(localStorage.getItem("hearts")?.indexOf(x) > -1){
-y.parentElement.parentElement.remove();
-var j=JSON.parse(localStorage.getItem("hearts") || "{}");
-delete j[x];
-localStorage.setItem("hearts",JSON.stringify(j));
-}
-
-}
-
-function ytProHeart(x){
-
-
-var vid=(new URLSearchParams(window.location.search)).get('v') || window.location.pathname.replace("/shorts/","");
-
-var video=document.getElementsByClassName('video-stream')[0];
-var canvas = document.createElement('canvas');
-canvas.style.width = "1600px"; 
-canvas.style.height = "900px";
-canvas.style.background="black";
-var context = canvas.getContext('2d');
-
-(window.location.pathname.indexOf("shorts") > -1) ? context.drawImage(video,105, 0, 90,160) :  context.drawImage(video,0, 0, 320,180);
-
-var dataURI = canvas.toDataURL('image/jpeg');
-
-
-if(window.location.pathname.indexOf("shorts") > -1){
-
-var vDetails={
-thumb:dataURI,
-title:document.getElementsByClassName('ytShortsVideoTitleViewModelShortsVideoTitle')[0].textContent.replaceAll("|","").replaceAll("\\","").replaceAll("?","").replaceAll("*","").replaceAll("<","").replaceAll("/","").replaceAll(":","").replaceAll('"',"").replaceAll(">","")
-};
-
-}else{
-
-var vDetails={
-thumb:dataURI,
-/*2026-11-29 DOM 漂移适配 + 作用域修复：此函数在 ytproMainDivE 的 if 块外（全局），
-而 ytproCurrentTitle 定义在该 if 块内，Chrome 79+ 的块内函数声明不提升到全局，
-跨作用域调用会抛 ReferenceError（真机 logcat 实测复现，收藏点击完全失效）。
-故这里内联读取标题：新选择器优先、旧选择器回退，与 ytproCurrentTitle 内部分支一致；
-净化链保持不变。若要把标题提取收敛成单一入口，需先把 ytproCurrentTitle 提到全局再改。*/
-title:(document.getElementsByClassName('ytVideoMetadataViewModelTitle')[0]
-|| document.getElementsByClassName('slim-video-metadata-header')[0]
-|| {textContent:""}).textContent.replace(/\s+/g," ").trim()
-.replaceAll("|","").replaceAll("\\","").replaceAll("?","").replaceAll("*","").replaceAll("<","").replaceAll("/","").replaceAll(":","").replaceAll('"',"").replaceAll(">","")
-}
-
-/*
-var vDetails={
-thumb:[...ytplayer.config.args.raw_player_response?.videoDetails?.thumbnail?.thumbnails].pop().url,
-title:ytplayer.config.args.raw_player_response?.videoDetails?.title.replaceAll("|","").replaceAll("\\","").replaceAll("?","").replaceAll("*","").replaceAll("<","").replaceAll("/","").replaceAll(":","").replaceAll('"',"").replaceAll(">","")
-};*/
-
-}
-
-
-
-/*2026-11-29 视觉统一：旧 g/h 标签拼装变量随 innerHTML 收敛到 ytproAbHeartHTML 一并移除
-（新样式按钮与 Shorts 旧目标的模板均由该函数产出，此处不再有拼装逻辑）。*/
-
-if(localStorage.getItem("hearts")?.indexOf(vid) > -1){
-var j=JSON.parse(localStorage.getItem("hearts") || "{}");
-delete j[vid];
-localStorage.setItem("hearts",JSON.stringify(j));
-/*重绘收敛到 ytproAbHeartHTML：新样式按钮（ytpro-ab-btn 类）走统一 stroke 模板，
-旧目标（Shorts 页 ysHeart）走原 fill 模板。此处为「已收藏 → 取消」，即未收藏态。*/
-x.innerHTML=ytproAbHeartHTML(x,false);
-}else{
-var j=JSON.parse(localStorage.getItem("hearts") || "{}");
-j[vid]=vDetails;
-localStorage.setItem("hearts",JSON.stringify(j));
-/*同上，此处为「未收藏 → 已收藏」。*/
-x.innerHTML=ytproAbHeartHTML(x,true);
-}
-
-}
-
-
-
-/*Dil diya hai ya nhi diya!!*/
-function isHeart(){
-
-if((localStorage.getItem("hearts")?.indexOf((new URLSearchParams(window.location.search)).get('v'))  > -1)  ||  (localStorage.getItem("hearts")?.indexOf(window.location.pathname.replace("/shorts/",""))  > -1)){
-return true;
-}else{
-return false;
-
-}
-}
-
 
 
 
@@ -3757,7 +3665,7 @@ if (Element.prototype.webkitRequestFullscreen) {
 /*Check The Hash Change*/
 window.onhashchange=()=>{
 try{document.getElementById("outerdownytprodiv").remove();}catch{}
-try{document.getElementById("outerheartsdiv").remove();}catch{}
+
 try{document.getElementById("settingsprodiv").remove();}catch{}
 //try{document.querySelector("#ytproDownloadIndicator").remove();}catch{}
 //try{document.querySelector("#ytProDownloaderDiv").remove();}catch{}
@@ -3766,11 +3674,6 @@ ytproDownVid();
 }else if(window.location.hash == "#settings"){
 ytproSettings();
 }
-else if(window.location.hash == "#hearts"){
-showHearts();
-}
-
-
 }
 
 
