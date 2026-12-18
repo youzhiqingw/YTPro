@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.28";
+var YTProVer="4.29";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -961,8 +961,12 @@ function ytproAbItem(inner,label,aria){
 }
 
 /*云端播放列表通过当前 YouTube 页面会话请求，不持久化授权数据。*/
-var YTPRO_PLAYLIST_ENDPOINT="https://www.youtube.com/youtubei/v1/";
+var YTPRO_PLAYLIST_ENDPOINT="/youtubei/v1/";
 var YTPRO_PLAYLIST_FETCH=window.fetch.bind(window);
+function ytproPlaylistOrigin(){
+  try{ if(window.location && window.location.origin && window.location.origin!=="null"){ return window.location.origin; } }catch(e){}
+  return "https://www.youtube.com";
+}
 function ytproPlaylistConfig(){
   var cfg=null;
   try{ if(window.ytcfg && typeof window.ytcfg.get==="function"){ cfg=window.ytcfg; } }catch(e){}
@@ -970,15 +974,18 @@ function ytproPlaylistConfig(){
   var context=cfg && typeof cfg.get==="function" ? cfg.get("INNERTUBE_CONTEXT") : null;
   var key=cfg && typeof cfg.get==="function" ? cfg.get("INNERTUBE_API_KEY") : null;
   var version=cfg && typeof cfg.get==="function" ? cfg.get("INNERTUBE_CLIENT_VERSION") : null;
+  var clientNameNum=cfg && typeof cfg.get==="function" ? cfg.get("INNERTUBE_CONTEXT_CLIENT_NAME") : null;
   if(!context){ context=data.INNERTUBE_CONTEXT; }
   if(!key){ key=data.INNERTUBE_API_KEY; }
   if(!version){ version=data.INNERTUBE_CLIENT_VERSION; }
+  if(!clientNameNum){ clientNameNum=data.INNERTUBE_CONTEXT_CLIENT_NAME; }
   if(!context || !key || !version){ throw new Error("YouTube 页面配置不可用，请刷新页面后重试"); }
   var copy=JSON.parse(JSON.stringify(context));
   copy.client=copy.client||{};
   copy.client.clientName=copy.client.clientName||"WEB";
   copy.client.clientVersion=version;
-  return {context:copy,key:String(key),version:String(version)};
+  var clientName=String(clientNameNum||1);
+  return {context:copy,key:String(key),version:String(version),clientName:clientName};
 }
 function ytproPlaylistCookieFromString(cookie,name){
   var parts=String(cookie||"").split(";");
@@ -994,14 +1001,14 @@ function ytproPlaylistCookie(name){
 }
 function ytproPlaylistAuthorization(){
   var cookie="";
-  try{ if(window.Android && typeof Android.getAllCookies==="function"){ cookie=Android.getAllCookies("https://www.youtube.com")||""; } }catch(e){}
+  try{ if(window.Android && typeof Android.getAllCookies==="function"){ cookie=Android.getAllCookies(ytproPlaylistOrigin())||""; } }catch(e){}
   var secret=ytproPlaylistCookieFromString(cookie,"SAPISID") || ytproPlaylistCookieFromString(cookie,"__Secure-3PAPISID") || ytproPlaylistCookie("SAPISID") || ytproPlaylistCookie("__Secure-3PAPISID");
   if(!secret){ return Promise.reject(new Error("请先登录 YouTube 账号，然后重试")); }
   if(!window.crypto || !window.crypto.subtle || typeof TextEncoder==="undefined"){
     return Promise.reject(new Error("当前 WebView 不支持 YouTube 会话授权"));
   }
   var timestamp=Math.floor(Date.now()/1000);
-  var origin="https://www.youtube.com";
+  var origin=ytproPlaylistOrigin();
   var bytes=new TextEncoder().encode(timestamp+" "+secret+" "+origin);
   return window.crypto.subtle.digest("SHA-1",bytes).then(function(hash){
     var hex="";
@@ -1014,15 +1021,22 @@ function ytproPlaylistPost(endpoint,payload){
   try{ cfg=ytproPlaylistConfig(); }catch(e){ return Promise.reject(e); }
   return ytproPlaylistAuthorization().then(function(auth){
     payload.context=cfg.context;
-    return YTPRO_PLAYLIST_FETCH(YTPRO_PLAYLIST_ENDPOINT+endpoint+"?key="+encodeURIComponent(cfg.key)+"&prettyPrint=false",{
+    var origin=ytproPlaylistOrigin();
+    var reqUrl=origin+YTPRO_PLAYLIST_ENDPOINT+endpoint+"?key="+encodeURIComponent(cfg.key)+"&prettyPrint=false";
+    var reqBody=JSON.stringify(payload);
+    return YTPRO_PLAYLIST_FETCH(reqUrl,{
       method:"POST",credentials:"include",headers:{
         "Content-Type":"application/json","Authorization":auth,
-        "X-Origin":"https://www.youtube.com","X-Goog-AuthUser":"0",
-        "X-Youtube-Client-Name":"1","X-Youtube-Client-Version":cfg.version
-      },body:JSON.stringify(payload)
+        "X-Origin":origin,"X-Goog-AuthUser":"0",
+        "X-Youtube-Client-Name":cfg.clientName,"X-Youtube-Client-Version":cfg.version
+      },body:reqBody
     });
   }).then(function(response){
-    if(!response.ok){ throw new Error(response.status===401 || response.status===403 ? "YouTube 会话已失效，请重新登录后重试" : "YouTube 请求失败（"+response.status+"）"); }
+    if(!response.ok){
+      return response.text().then(function(errTxt){
+        throw new Error(response.status===401 || response.status===403 ? "YouTube 会话已失效，请重新登录后重试" : "YouTube 请求失败（"+response.status+"）");
+      });
+    }
     return response.json();
   }).then(function(data){
     if(data && data.error){ throw new Error("YouTube 拒绝了此操作，请重新加载后重试"); }
@@ -1154,7 +1168,7 @@ function ytproPlaylistOpen(mode,videoId){
     ytproPlaylistShowMessage(root,wasContained?"正在移出…":"正在加入…",false);
     var action=wasContained ? {action:"ACTION_REMOVE_VIDEO_BY_VIDEO_ID",removedVideoId:videoId} : {action:"ACTION_ADD_VIDEO",addedVideoId:videoId};
     ytproPlaylistPost("browse/edit_playlist",{playlistId:id,actions:[action]}).then(function(data){
-      if(data && data.error){ throw new Error("YouTube 拒绝了此操作，请重新加载后重试"); }
+      if(data && (data.error || data.status==="STATUS_FAILED")){ throw new Error("YouTube 拒绝了此操作，请重新加载后重试"); }
       return ytproPlaylistReadChoices(videoId);
     }).then(function(lists){
       ytproPlaylistRender(root,lists,mode);
