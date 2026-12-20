@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.30";
+var YTProVer="4.31";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -911,7 +911,8 @@ share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="1
 pip:'<rect x="2.5" y="4.5" width="19" height="15" rx="2"/><rect x="12" y="12" width="7" height="4.5" rx="1"/>',
 open:'<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/>',
 crop:'<path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/>',
-speed:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>'
+speed:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+summarize:'<path d="M12 3l1.8 7.2L21 12l-7.2 1.8L12 21l-1.8-7.2L3 12l7.2-1.8z"/>'
 };
 
 function ytproAbIcon(inner){
@@ -1096,6 +1097,14 @@ function ytproPlaylistReadChoices(videoId){
     return Object.keys(found).map(function(id){ return found[id]; });
   });
 }
+/*根据 ytproPlaylistReadChoices 返回的列表，计算当前视频是否已加入至少一个自定义播放列表。*/
+function ytproPlaylistComputeSaved(lists){
+  if(!lists || !lists.length){ return false; }
+  for(var i=0;i<lists.length;i++){
+    if(lists[i] && lists[i].contains){ return true; }
+  }
+  return false;
+}
 function ytproPlaylistVideoId(){
   try{
     var id=new URLSearchParams(window.location.search).get("v");
@@ -1193,6 +1202,7 @@ function ytproPlaylistOpen(mode,videoId){
       return ytproPlaylistReadAccount();
     }).then(function(lists){
       ytproPlaylistRender(root,lists,mode);
+      if(mode==="select"){ ytproWatchSaveButtonSync(ytproPlaylistComputeSaved(lists)); }
       ytproPlaylistShowMessage(root,"播放列表已创建",false);
     }).catch(function(err){
       ytproPlaylistShowMessage(root,createdItem?"播放列表已创建，但列表刷新失败，请重试":(err.message||"创建失败，请重试"),true);
@@ -1211,6 +1221,7 @@ function ytproPlaylistOpen(mode,videoId){
       return ytproPlaylistReadChoices(videoId);
     }).then(function(lists){
       ytproPlaylistRender(root,lists,mode);
+      ytproWatchSaveButtonSync(ytproPlaylistComputeSaved(lists));
       ytproPlaylistShowMessage(root,wasContained?"已从播放列表移除":"已加入播放列表",false);
     }).catch(function(err){
       button.disabled=false;
@@ -1223,6 +1234,7 @@ function ytproPlaylistOpen(mode,videoId){
   }
   (mode==="select" ? ytproPlaylistReadChoices(videoId) : ytproPlaylistReadAccount()).then(function(lists){
     ytproPlaylistRender(root,lists,mode);
+    if(mode==="select"){ ytproWatchSaveButtonSync(ytproPlaylistComputeSaved(lists)); }
     ytproPlaylistShowMessage(root,"",false);
   }).catch(function(err){ ytproPlaylistShowMessage(root,err.message||"读取失败，请重试",true); });
 }
@@ -1314,6 +1326,7 @@ var ytproYouChat=(function(){
 
   /*探测原生提问按钮（渲染晚于导航，调用方带延时重试）*/
   function probeButton(){
+    try{ ytproYouChatBtnSync(); }catch(e){}
     if(!isWatchPage()){ return; }
     var btn=document.querySelector("button-view-model.you-chat-entrypoint-button");
     var found=!!btn;
@@ -1367,10 +1380,49 @@ var ytproYouChat=(function(){
   };
 })();
 
+/*YouChat 快捷总结：按钮显隐同步、点击展开面板、查找并点击预设问题。*/
+function ytproYouChatBtnSync(){
+  var btn=document.getElementById("ytproYouChatBtn");
+  if(!btn){ return; }
+  var onWatch=window.location.href.indexOf("youtube.com/watch")>=0;
+  var found=false;
+  try{ found=ytproYouChat.getState().buttonFound; }catch(e){}
+  btn.style.display=(onWatch && found) ? "" : "none";
+}
+function ytproYouChatSummarize(){
+  var panelOpen=false;
+  try{ panelOpen=ytproYouChat.getState().panelOpen; }catch(e){}
+  if(!panelOpen){
+    var entryBtn=document.querySelector("button-view-model.you-chat-entrypoint-button button");
+    if(!entryBtn){ return; }
+    try{ entryBtn.click(); }catch(e){ return; }
+    setTimeout(function(){ ytproYouChatClickSuggestedPrompt(0); },500);
+  }else{
+    ytproYouChatClickSuggestedPrompt(0);
+  }
+}
+function ytproYouChatClickSuggestedPrompt(retry){
+  var prompts=document.querySelectorAll("yt-suggested-prompt-view-model button, yt-suggested-prompt-view-model .ytButtonOrAnchorButton");
+  var target=null;
+  for(var i=0;i<prompts.length;i++){
+    var text=(prompts[i].textContent||"").trim();
+    if(text==="总结视频"){ target=prompts[i]; break; }
+  }
+  if(target){
+    try{ target.click(); }catch(e){}
+    return;
+  }
+  if(retry<2){
+    setTimeout(function(){ ytproYouChatClickSuggestedPrompt(retry+1); },300);
+  }
+}
+
 
 /*复用 watch 页原生的「保存到播放列表」按钮：保留原生按钮外观与所在位置，
 只在捕获阶段接管点击，打开 YTPro 播放列表面板。后续面板请求沿用现有实现。*/
 var YTPRO_WATCH_SAVE_PATH="M19 2H5a2 2 0 00-2 2v16.887c0 1.266 1.382 2.048 2.469 1.399L12 18.366l6.531 3.919c1.087.652 2.469-.131 2.469-1.397V4a2 2 0 00-2-2ZM5 20.233V4h14v16.233l-6.485-3.89-.515-.309-.515.309L5 20.233Z";
+/*填充书签图标：只保留外框路径，fill 时整体填充，用于「已保存到播放列表」状态。*/
+var YTPRO_WATCH_SAVE_FILLED_PATH="M19 2H5a2 2 0 00-2 2v16.887c0 1.266 1.382 2.048 2.469 1.399L12 18.366l6.531 3.919c1.087.652 2.469-.131 2.469-1.397V4a2 2 0 00-2-2Z";
 function ytproIsWatchSaveLabel(label){
   if(!label){ return false; }
   label=String(label).toLowerCase();
@@ -1455,7 +1507,7 @@ function ytproWatchSaveClick(e){
   ytproPlaylistOpen("select",ytproPlaylistVideoId());
 }
 document.addEventListener("click",ytproWatchSaveClick,true);
-function ytproWatchSaveButtonSync(){
+function ytproWatchSaveButtonSync(saved){
   if(window.location.href.indexOf("youtube.com/watch")<0){ return; }
   var btn=ytproWatchSaveButton();
   if(!btn){ return; }
@@ -1465,8 +1517,11 @@ function ytproWatchSaveButtonSync(){
   if(!icon){ return; }
   var svg=icon.querySelector("svg");
   if(!svg){ return; }
-  var inner='<path d="'+YTPRO_WATCH_SAVE_PATH+'"></path>';
+  var isSaved=saved===true;
+  var path=isSaved ? YTPRO_WATCH_SAVE_FILLED_PATH : YTPRO_WATCH_SAVE_PATH;
+  var inner='<path d="'+path+'"></path>';
   if(svg.innerHTML.replace(/\s+/g,"")!==inner.replace(/\s+/g,"")){ svg.innerHTML=inner; }
+  btn.setAttribute("aria-pressed",isSaved ? "true" : "false");
 }
 
 /*当前 mweb 操作行没有独立保存按钮，原生保存入口藏在“更多操作”菜单里。
@@ -3419,9 +3474,25 @@ ytproMainDiv.appendChild(ytproShareVidElem);
 ytproShareVidElem.addEventListener("click",
 function(){
 try{
-  Android.shareText(ytproShareText());
+Android.shareText(ytproShareText());
 }catch(e){}
 });
+
+/*YouChat Summarize Button（Gemini AI 快捷总结）
+入口策略：复用 YouTube 原生 YouChat 能力，不构造请求。
+点击后展开 PAyouchat 面板并点击「总结视频」预设问题。*/
+var ytproYouChatElem;
+if(ytproAbLegacy()){
+ytproYouChatElem=document.createElement("div");
+sty(ytproYouChatElem);
+ytproYouChatElem.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path fill="'+c+'" d="M12 3l1.8 7.2L21 12l-7.2 1.8L12 21l-1.8-7.2L3 12l7.2-1.8z"/></svg><span style="margin-left:2px">总结<span>';
+}else{
+ytproYouChatElem=ytproAbItem(YTPRO_AB_INNER.summarize,"总结","总结视频（Gemini AI）");
+}
+ytproYouChatElem.id="ytproYouChatBtn";
+ytproYouChatElem.style.display="none";
+ytproMainDiv.appendChild(ytproYouChatElem);
+ytproYouChatElem.addEventListener("click",ytproYouChatSummarize);
 
 /*PIP Button*/
 var ytproPIPVidElem;
