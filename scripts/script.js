@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.29";
+var YTProVer="4.30";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -928,8 +928,8 @@ function ytproAbStyle(){
   st.id="ytproAbStyle";
   st.textContent=
     "#ytproMainDivE .ytpro-ab{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:0;padding:4px 8px;border-radius:0;box-sizing:border-box;overflow:visible;width:100%;}"
-    +".ytpro-ab-btn{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-flex:1 1 auto;flex:1 1 auto;min-height:48px;min-width:88px;padding:0 12px;margin:0 6px 6px 0;border-radius:24px;box-sizing:border-box;background:"+ghost+";color:"+abText+";border:1px solid "+p.outline+";font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;}"
-    +".ytpro-ab-btn svg{display:block;width:24px;height:24px;}"
+    +".ytpro-ab-btn{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-flex:0 1 auto;flex:0 1 auto;min-height:48px;min-width:48px;max-width:100%;padding:0 10px;margin:0 6px 6px 0;border-radius:24px;box-sizing:border-box;background:"+ghost+";color:"+abText+";border:1px solid "+p.outline+";font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;}"
+    +".ytpro-ab-btn svg{display:block;width:24px;height:24px;-webkit-flex:0 0 24px;flex:0 0 24px;}"
     +".ytpro-ab-btn span{margin-left:6px;}"
     +".ytpro-ab-btn:active{opacity:.7;}"
     /*键盘焦点可见（2026-12-01）：操作条可 Tab 到达，焦点不能只有颜色变化。*/
@@ -979,13 +979,15 @@ function ytproPlaylistConfig(){
   if(!key){ key=data.INNERTUBE_API_KEY; }
   if(!version){ version=data.INNERTUBE_CLIENT_VERSION; }
   if(!clientNameNum){ clientNameNum=data.INNERTUBE_CONTEXT_CLIENT_NAME; }
+  var sessionIndex=cfg && typeof cfg.get==="function" ? cfg.get("SESSION_INDEX") : null;
+  if(sessionIndex==null){ sessionIndex=data.SESSION_INDEX; }
   if(!context || !key || !version){ throw new Error("YouTube 页面配置不可用，请刷新页面后重试"); }
   var copy=JSON.parse(JSON.stringify(context));
   copy.client=copy.client||{};
   copy.client.clientName=copy.client.clientName||"WEB";
   copy.client.clientVersion=version;
   var clientName=String(clientNameNum||1);
-  return {context:copy,key:String(key),version:String(version),clientName:clientName};
+  return {context:copy,key:String(key),version:String(version),clientName:clientName,authUser:String(sessionIndex||0)};
 }
 function ytproPlaylistCookieFromString(cookie,name){
   var parts=String(cookie||"").split(";");
@@ -1027,7 +1029,7 @@ function ytproPlaylistPost(endpoint,payload){
     return YTPRO_PLAYLIST_FETCH(reqUrl,{
       method:"POST",credentials:"include",headers:{
         "Content-Type":"application/json","Authorization":auth,
-        "X-Origin":origin,"X-Goog-AuthUser":"0",
+        "X-Origin":origin,"X-Goog-AuthUser":cfg.authUser||"0",
         "X-Youtube-Client-Name":cfg.clientName,"X-Youtube-Client-Version":cfg.version
       },body:reqBody
     });
@@ -1039,7 +1041,7 @@ function ytproPlaylistPost(endpoint,payload){
     }
     return response.json();
   }).then(function(data){
-    if(data && data.error){ throw new Error("YouTube 拒绝了此操作，请重新加载后重试"); }
+    if(data && (data.error || data.status==="STATUS_FAILED")){ throw new Error("YouTube 拒绝了此操作，请重新加载后重试"); }
     return data;
   });
 }
@@ -1068,6 +1070,11 @@ function ytproPlaylistReadAccount(){
     ytproPlaylistWalk(data,function(key,obj){
       if(key!=="gridPlaylistRenderer" && key!=="playlistRenderer" && key!=="lockupViewModel"){ return; }
       if(!obj || typeof obj!=="object"){ return; }
+      if(key==="lockupViewModel"){
+        var contentType=obj.contentType ||
+          (obj.metadata && obj.metadata.lockupMetadataViewModel && obj.metadata.lockupMetadataViewModel.contentType);
+        if(contentType && contentType!=="LOCKUP_CONTENT_TYPE_PLAYLIST"){ return; }
+      }
       var id=key==="lockupViewModel" ? obj.contentId : obj.playlistId;
       if(!id || id==="WL" || id==="LL" || found[id]){ return; }
       var meta=obj.metadata && obj.metadata.lockupMetadataViewModel;
@@ -1106,13 +1113,38 @@ function ytproPlaylistShowMessage(root,text,isError){
   var retry=root.querySelector("[data-playlist-retry]");
   if(retry){ retry.style.display=isError ? "block" : "none"; }
 }
+function ytproPlaylistCurrentLists(root){
+  var result=[];
+  var nodes=root.querySelectorAll("[data-playlist-id]");
+  for(var i=0;i<nodes.length;i++){
+    var node=nodes[i];
+    var titleNode=node.querySelector("span");
+    result.push({
+      id:node.getAttribute("data-playlist-id")||"",
+      title:titleNode ? titleNode.textContent : "未命名播放列表",
+      contains:node.getAttribute("data-contained")==="1"
+    });
+  }
+  return result;
+}
+function ytproPlaylistMergeCreated(lists,created){
+  var result=(lists||[]).slice();
+  if(!created || !created.id){ return result; }
+  for(var i=0;i<result.length;i++){
+    if(result[i] && result[i].id===created.id){ return result; }
+  }
+  result.push(created);
+  return result;
+}
 function ytproPlaylistRender(root,lists,mode){
   var host=root.querySelector("[data-playlist-list]");
   if(!host){ return; }
   if(!lists.length){ host.innerHTML='<div class="ytpro-playlist-empty">暂无播放列表</div>'; return; }
   host.innerHTML=lists.map(function(item){
     var state=mode==="select" ? (item.contains ? "已包含" : "加入") : "";
-    return '<button type="button" class="ytpro-playlist-item" data-playlist-id="'+ytproPlaylistEscape(item.id)+'" data-contained="'+(item.contains?"1":"0")+'"><span>'+ytproPlaylistEscape(item.title)+'</span><span class="ytpro-playlist-state">'+state+'</span></button>';
+    var tag=mode==="select" ? "button" : "div";
+    var type=mode==="select" ? ' type="button"' : "";
+    return '<'+tag+type+' class="ytpro-playlist-item'+(mode==="select" ? "" : " ytpro-playlist-static")+'" data-playlist-id="'+ytproPlaylistEscape(item.id)+'" data-contained="'+(item.contains?"1":"0")+'"><span>'+ytproPlaylistEscape(item.title)+'</span><span class="ytpro-playlist-state">'+state+'</span></'+tag+'>';
   }).join("");
 }
 function ytproPlaylistOpen(mode,videoId){
@@ -1146,17 +1178,24 @@ function ytproPlaylistOpen(mode,videoId){
     submit.disabled=true;
     ytproPlaylistShowMessage(root,"正在创建…",false);
     var payload={title:title,privacyStatus:form.elements.privacy.value};
-    var created=false;
+    var createdItem=null;
     ytproPlaylistPost("playlist/create",payload).then(function(data){
       if(!data.playlistId){ throw new Error("YouTube 未返回新播放列表信息，请重新加载列表"); }
-      created=true;
       input.value="";
-      return mode==="select" ? ytproPlaylistReadChoices(videoId) : ytproPlaylistReadAccount();
+      createdItem={id:data.playlistId,title:title,contains:false};
+      if(mode==="select"){
+        ytproPlaylistRender(root,ytproPlaylistMergeCreated(ytproPlaylistCurrentLists(root),createdItem),mode);
+        ytproPlaylistShowMessage(root,"播放列表已创建，正在刷新…",false);
+        return ytproPlaylistReadChoices(videoId).then(function(lists){
+          return ytproPlaylistMergeCreated(lists,createdItem);
+        });
+      }
+      return ytproPlaylistReadAccount();
     }).then(function(lists){
       ytproPlaylistRender(root,lists,mode);
       ytproPlaylistShowMessage(root,"播放列表已创建",false);
     }).catch(function(err){
-      ytproPlaylistShowMessage(root,created?"播放列表已创建，但列表刷新失败，请重试":(err.message||"创建失败，请重试"),true);
+      ytproPlaylistShowMessage(root,createdItem?"播放列表已创建，但列表刷新失败，请重试":(err.message||"创建失败，请重试"),true);
     }).then(function(){ submit.disabled=false; });
   });
   root.querySelector("[data-playlist-list]").addEventListener("click",function(ev){
@@ -1189,6 +1228,326 @@ function ytproPlaylistOpen(mode,videoId){
 }
 function ytproPlaylistRefreshButton(btn){
   if(btn){ btn.addEventListener("click",function(){ ytproPlaylistOpen("select",ytproPlaylistVideoId()); }); }
+}
+
+/*YouChat（Gemini 视频总结/提问）拦截与探测模块（里程碑1：纯观察验证，不修改任何请求）。
+链路依据：get_panel 接口逆向 Schema——POST /youtubei/v1/get_panel，continuation 令牌驱动多轮。
+拦截器叠加在现有 fetch 劫持（freezeHome）之上：先调用原链路，再旁路观察响应。*/
+var ytproYouChat=(function(){
+  var state={
+    panelResponseCount:0,   /*累计捕获的 get_panel 响应数（观察指标）*/
+    lastPanelData:null,     /*最近一次响应原文（供后续里程碑使用）*/
+    lastContinuation:null,  /*最近一次请求中的 continuation*/
+    lastClientMessageId:null,
+    buttonFound:false,     /*原生提问按钮最近一次探测结果*/
+    panelOpen:false        /*原生提问面板是否处于展开状态*/
+  };
+
+  /*判定是否 watch 页（与 ytproWatchSaveClick 同源逻辑）*/
+  function isWatchPage(){
+    return window.location.href.indexOf("youtube.com/watch")>=0;
+  }
+
+  /*提取 get_panel 请求体中的关键字段（continuation / clientMessageId / playerOffsetMs）*/
+  function captureRequestBody(url,input,init){
+    try{
+      var body=null;
+      if(init && init.body){ body=init.body; }
+      else if(input && input.body){ body=input.body; }
+      if(typeof body!=="string" || body.indexOf("inputComposerFormData")<0){ return; }
+      var parsed=JSON.parse(body);
+      var form=parsed && parsed.formData && parsed.formData.inputComposerFormData;
+      if(!form){ return; }
+      state.lastContinuation=parsed.continuation||null;
+      state.lastClientMessageId=form.clientMessageId||null;
+      ytproYouChatLog("捕获提问请求: clientMessageId="+form.clientMessageId+" playerOffsetMs="+form.playerOffsetMs+(form.previousClientMessageId?" 追问(上一轮="+form.previousClientMessageId+")":""));
+    }catch(e){}
+  }
+
+  /*解析 get_panel 响应：提取 AI 回答与 chips（路径见 Schema 3.2-3.4）*/
+  function captureResponseBody(data){
+    state.panelResponseCount++;
+    state.lastPanelData=data;
+    try{
+      var ops=data && data.onResponseReceivedCommand && data.onResponseReceivedCommand.listMutationCommand && data.onResponseReceivedCommand.listMutationCommand.operations && data.onResponseReceivedCommand.listMutationCommand.operations.operations;
+      if(ops && ops.length){
+        for(var i=0;i<ops.length;i++){
+          var contents=ops[i].insertItemSectionContent && ops[i].insertItemSectionContent.contents;
+          if(!contents){ continue; }
+          for(var j=0;j<contents.length;j++){
+            var item=contents[j];
+            if(item.youChatItemViewModel && item.youChatItemViewModel.text && item.youChatItemViewModel.text.content){
+              ytproYouChatLog("AI 回答: "+String(item.youChatItemViewModel.text.content).slice(0,60)+(item.youChatItemViewModel.text.content.length>60?"…":""));
+            }
+            if(item.youChatItemViewModel && item.youChatItemViewModel.chipsData && item.youChatItemViewModel.chipsData.chipData){
+              ytproYouChatLog("推荐追问 chips: "+item.youChatItemViewModel.chipsData.chipData.length+" 条");
+            }
+          }
+        }
+      }
+    }catch(e){}
+  }
+
+  function ytproYouChatLog(msg){
+    try{ console.log("[ytproYouChat] "+msg); }catch(e){}
+  }
+
+  /*fetch 拦截：叠加在现有劫持之上（不修改请求，仅旁路观察）*/
+  var _ycFetch=window.fetch.bind(window);
+  window.fetch=function(input,init){
+    try{
+      var u=(typeof input==="string")?input:(input && input.url ? input.url:"");
+      if(u.indexOf("/youtubei/v1/get_panel")>=0){
+        captureRequestBody(u,input,init);
+        return _ycFetch(input,init).then(function(resp){
+          try{
+            if(resp && typeof resp.clone==="function"){
+              resp.clone().json().then(captureResponseBody).catch(function(){});
+            }
+          }catch(e){}
+          return resp;
+        });
+      }
+    }catch(e){}
+    return _ycFetch(input,init);
+  };
+
+  /*探测原生提问按钮（渲染晚于导航，调用方带延时重试）*/
+  function probeButton(){
+    if(!isWatchPage()){ return; }
+    var btn=document.querySelector("button-view-model.you-chat-entrypoint-button");
+    var found=!!btn;
+    if(found!==state.buttonFound){
+      state.buttonFound=found;
+      ytproYouChatLog(found?"原生提问按钮存在（账号已登录且灰度已开）":"原生提问按钮不存在（未登录或未灰度）");
+    }
+  }
+
+  /*探测原生提问面板展开状态：
+    ytd-engagement-panel-section-list-renderer[target-id] 且 visibility=ENGAGEMENT_PANEL_VISIBILITY_EXPANDED。
+    target-id 与 Schema 的 panelIdentifier 一致（PAyouchat），仅记录，不点击。*/
+  function probePanelOpen(){
+    if(!isWatchPage()){ return; }
+    var panels=document.querySelectorAll("ytd-engagement-panel-section-list-renderer[target-id]");
+    var open=false;
+    for(var i=0;i<panels.length;i++){
+      if(panels[i].getAttribute("visibility")==="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"){
+        open=true;
+        break;
+      }
+    }
+    if(open!==state.panelOpen){
+      state.panelOpen=open;
+      ytproYouChatLog(open?"提问面板已展开":"提问面板已关闭");
+    }
+  }
+
+  /*导航完成后带延时探测（按钮渲染晚于 yt-navigate-finish，与 ytproNoAutoplay 同模式）*/
+  window.addEventListener("yt-navigate-finish",function(){
+    setTimeout(probeButton,500);
+    setTimeout(probeButton,1500);
+    setTimeout(probePanelOpen,500);
+    setTimeout(probePanelOpen,1500);
+  });
+  setTimeout(probeButton,800);
+  setTimeout(probePanelOpen,800);
+
+  return {
+    probe:probeButton,
+    probePanel:probePanelOpen,
+    getState:function(){
+      return {
+        buttonFound:state.buttonFound,
+        panelOpen:state.panelOpen,
+        panelResponseCount:state.panelResponseCount,
+        lastContinuation:state.lastContinuation,
+        lastClientMessageId:state.lastClientMessageId
+      };
+    }
+  };
+})();
+
+
+/*复用 watch 页原生的「保存到播放列表」按钮：保留原生按钮外观与所在位置，
+只在捕获阶段接管点击，打开 YTPro 播放列表面板。后续面板请求沿用现有实现。*/
+var YTPRO_WATCH_SAVE_PATH="M19 2H5a2 2 0 00-2 2v16.887c0 1.266 1.382 2.048 2.469 1.399L12 18.366l6.531 3.919c1.087.652 2.469-.131 2.469-1.397V4a2 2 0 00-2-2ZM5 20.233V4h14v16.233l-6.485-3.89-.515-.309-.515.309L5 20.233Z";
+function ytproIsWatchSaveLabel(label){
+  if(!label){ return false; }
+  label=String(label).toLowerCase();
+  if(label==="保存到播放列表"){ return true; }
+  return label.indexOf("save")>=0 && label.indexOf("playlist")>=0;
+}
+/*恢复历史 4.27 的保存按钮作用域：桌面 ytd-* 与移动 ytm-* 均覆盖。
+App 加载 m.youtube.com，必须识别移动版 DOM 才不会丢失 watch 页播放列表入口。*/
+var YTPRO_NATIVE_SAVE_SCOPE=[
+  "ytd-menu-renderer","ytd-watch-metadata",
+  "ytm-slim-video-metadata-section-renderer","watch-below-the-player",
+  "ytm-watch"
+];
+function ytproNativeSaveInScope(el){
+  if(!el){ return false; }
+  var n=el;
+  while(n && n.nodeType===1){
+    var tag=(n.tagName||"").toLowerCase();
+    for(var i=0;i<YTPRO_NATIVE_SAVE_SCOPE.length;i++){
+      if(tag===YTPRO_NATIVE_SAVE_SCOPE[i]){ return true; }
+    }
+    if(n.classList){
+      for(var j=0;j<YTPRO_NATIVE_SAVE_SCOPE.length;j++){
+        try{ if(n.classList.contains(YTPRO_NATIVE_SAVE_SCOPE[j])){ return true; } }catch(e){}
+      }
+    }
+    n=n.parentElement;
+  }
+  return false;
+}
+function ytproHasAncestorTag(el,tag){
+  var p=el;
+  while(p && p!==document.body){
+    if(p.tagName && String(p.tagName).toLowerCase()===tag){ return true; }
+    p=p.parentElement;
+  }
+  return false;
+}
+function ytproHasAncestorId(el,id){
+  var p=el;
+  while(p && p!==document.body){
+    if(p.id===id){ return true; }
+    p=p.parentElement;
+  }
+  return false;
+}
+function ytproFindWatchSaveButton(el){
+  var p=el;
+  while(p && p!==document.body){
+    if(p.id==="ytproSavePlaylistBtn"){ return null; }
+    if(p.tagName && String(p.tagName).toLowerCase()==="button"){
+      if(ytproIsWatchSaveLabel(p.getAttribute("aria-label"))){
+        if(ytproNativeSaveInScope(p)){ return p; }
+      }
+      var labels=p.querySelectorAll("[aria-label]");
+      for(var i=0;i<labels.length;i++){
+        if(ytproIsWatchSaveLabel(labels[i].getAttribute("aria-label"))){
+          if(ytproNativeSaveInScope(p)){ return p; }
+        }
+      }
+    }
+    p=p.parentElement;
+  }
+  return null;
+}
+function ytproWatchSaveButton(){
+  var bs=document.querySelectorAll("button");
+  for(var i=0;i<bs.length;i++){
+    if(ytproHasAncestorId(bs[i],"ytproSavePlaylistBtn")){ continue; }
+    if(ytproIsWatchSaveLabel(bs[i].getAttribute("aria-label")) || ytproFindWatchSaveButton(bs[i])===bs[i]){
+      if(ytproNativeSaveInScope(bs[i])){ return bs[i]; }
+    }
+  }
+  return null;
+}
+function ytproWatchSaveClick(e){
+  if(window.location.href.indexOf("youtube.com/watch")<0){ return; }
+  var btn=ytproFindWatchSaveButton(e.target);
+  if(!btn){ return; }
+  e.preventDefault();
+  if(e.stopImmediatePropagation){ e.stopImmediatePropagation(); }else{ e.stopPropagation(); }
+  ytproPlaylistOpen("select",ytproPlaylistVideoId());
+}
+document.addEventListener("click",ytproWatchSaveClick,true);
+function ytproWatchSaveButtonSync(){
+  if(window.location.href.indexOf("youtube.com/watch")<0){ return; }
+  var btn=ytproWatchSaveButton();
+  if(!btn){ return; }
+  if(btn.getAttribute("aria-label")!=="保存到播放列表"){ btn.setAttribute("aria-label","保存到播放列表"); }
+  if(btn.getAttribute("title")!=="保存到播放列表"){ btn.setAttribute("title","保存到播放列表"); }
+  var icon=btn.querySelector(".ytSpecButtonShapeNextIcon") || btn.querySelector(".yt-spec-button-shape-next__icon");
+  if(!icon){ return; }
+  var svg=icon.querySelector("svg");
+  if(!svg){ return; }
+  var inner='<path d="'+YTPRO_WATCH_SAVE_PATH+'"></path>';
+  if(svg.innerHTML.replace(/\s+/g,"")!==inner.replace(/\s+/g,"")){ svg.innerHTML=inner; }
+}
+
+/*当前 mweb 操作行没有独立保存按钮，原生保存入口藏在“更多操作”菜单里。
+这里在原生操作行“不推荐”与“分享”之间注入一个原生风格按钮，点击打开
+YTPro 播放列表面板。*/
+function ytproWatchActionButtons(){
+  return document.querySelector(".ytCompactifyVideoActionBarViewModelActionButtons")
+    || document.querySelector(".slim-video-action-bar-actions");
+}
+function ytproWatchSaveInsertRef(container){
+  if(!container){ return null; }
+  var dis=container.querySelector("dislike-button-view-model");
+  if(dis && dis.parentNode===container && dis.nextElementSibling){ return dis.nextElementSibling; }
+  var share=container.querySelector('button[aria-label="分享"],button[aria-label="共有"],button[aria-label="Share"]');
+  if(share){
+    var p=share;
+    while(p && p.parentNode!==container){ p=p.parentElement; }
+    if(p && p.parentNode===container){ return p; }
+  }
+  var overflow=container.querySelector("yt-overflow-menu-button-view-model");
+  if(overflow && overflow.parentNode===container){ return overflow; }
+  return null;
+}
+function ytproWatchSaveTemplate(container){
+  if(!container){ return null; }
+  var share=container.querySelector('button[aria-label="分享"],button[aria-label="共有"],button[aria-label="Share"]');
+  if(share){
+    var p=share;
+    while(p && p.parentNode!==container){ p=p.parentElement; }
+    if(p && p.parentNode===container){ return p; }
+  }
+  var dis=container.querySelector("dislike-button-view-model");
+  if(dis){ return dis; }
+  return container.firstElementChild;
+}
+function ytproBuildWatchSaveButton(container){
+  var tmpl=ytproWatchSaveTemplate(container);
+  var node=tmpl ? tmpl.cloneNode(true) : null;
+  if(!node){
+    node=document.createElement("button-view-model");
+    node.className="ytSpecButtonViewModelHost ytCompactifyVideoActionBarViewModelActionButton";
+    node.innerHTML='<button class="ytSpecButtonShapeNextHost ytSpecButtonShapeNextText ytSpecButtonShapeNextMono ytSpecButtonShapeNextSizeL ytSpecButtonShapeNextIconButton" style="width:auto;padding:0 6px;"><div aria-hidden="true" class="ytSpecButtonShapeNextIcon ytSpecButtonShapeNextElevatedContent"><span class="ytIconWrapperHost" style="width:24px;height:24px;display:block;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="'+YTPRO_WATCH_SAVE_PATH+'"></path></svg></span></div></button>';
+  }
+  var dup=node.querySelector("#diskl");
+  if(dup){ dup.remove(); }
+  node.id="ytproSavePlaylistBtn";
+  node.removeAttribute("aria-pressed");
+  var btn=node.querySelector("button") || node;
+  btn.setAttribute("aria-label","保存到播放列表");
+  btn.setAttribute("title","保存到播放列表");
+  var icon=btn.querySelector(".ytSpecButtonShapeNextIcon") || btn.querySelector(".yt-spec-button-shape-next__icon");
+  if(icon){
+    icon.innerHTML='<span class="ytIconWrapperHost" style="width:24px;height:24px;display:block;"><span class="yt-icon-shape ytSpecIconShapeHost"><div style="width:100%;height:100%;display:block;fill:currentcolor;"><svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24" focusable="false" aria-hidden="true" style="pointer-events:none;display:block;width:100%;height:100%;"><path fill="currentColor" d="'+YTPRO_WATCH_SAVE_PATH+'"></path></svg></div></span></span>';
+  }
+  var oldText=btn.querySelector(".ytpro-watch-save-text");
+  if(oldText){ oldText.remove(); }
+  btn.addEventListener("click",function(e){
+    e.preventDefault();
+    e.stopPropagation();
+    ytproPlaylistOpen("select",ytproPlaylistVideoId());
+  });
+  return node;
+}
+function ytproInjectWatchSaveButton(){
+  if(window.location.href.indexOf("youtube.com/watch")<0){ return; }
+  var container=ytproWatchActionButtons();
+  if(!container){ return; }
+  var existing=document.getElementById("ytproSavePlaylistBtn");
+  if(existing && existing.parentNode===container && existing.isConnected){
+    var ref0=ytproWatchSaveInsertRef(container);
+    if(ref0 && existing.nextElementSibling!==ref0){ container.insertBefore(existing,ref0); }
+    if(container.classList){ container.classList.remove("ytCompactifyVideoActionBarViewModelUnmeasured"); }
+    return;
+  }
+  if(existing && existing.parentNode){ existing.remove(); }
+  var node=ytproBuildWatchSaveButton(container);
+  var ref=ytproWatchSaveInsertRef(container);
+  if(ref){ container.insertBefore(node,ref); } else { container.appendChild(node); }
+  if(container.classList){
+    container.classList.remove("ytCompactifyVideoActionBarViewModelUnmeasured");
+  }
 }
 
 /*宽度分档：<360 窄档（间距收紧），>=600 宽档（预留），其余标准。随 resize /
@@ -1710,11 +2069,9 @@ if(z == "freezeHome"){
 }
 
 if(z == "ytproSpeedBtn"){
-/*2026-12-13 倍速入口统一：开关控制操作条倍速按钮与全屏倍速胶囊。
-off：立即移除两个入口与面板；on：由页面刷新/pkc 恢复。*/
+/*开关控制全屏倍速胶囊。
+off：立即移除入口与面板；on：由页面刷新/pkc 恢复。*/
 if(localStorage.getItem("ytproSpeedBtn") == "false"){
-  var sb=document.getElementById("ytproSpeedBarBtn");
-  if(sb){ sb.remove(); }
   var sfab=document.getElementById("ytproFullSpeedFab");
   if(sfab){ sfab.remove(); }
   var sp=document.getElementById("ytproSpeedPanel");
@@ -1957,8 +2314,6 @@ var YTProSpeed={
     var r=(typeof rate=="number")?rate:this.current;
     var p=document.getElementById("ytproSpeedPill");
     if(p){ p.textContent=r+"x"; }
-    var bar=document.getElementById("ytproSpeedBarBtn");
-    if(bar){ var sp=bar.querySelector("span"); if(sp){ sp.textContent=r+"x"; } else { bar.textContent=r+"x"; } bar.setAttribute("aria-label","当前 "+r+"x，选择播放倍速"); }
     var panel=document.getElementById("ytproSpeedPanel");
     if(panel){
       panel.querySelectorAll("[data-rate]").forEach(function(it){
@@ -1967,6 +2322,7 @@ var YTProSpeed={
         it.style.fontWeight=on?"700":"600";
       });
     }
+    if(typeof ytproUpdateNativeSpeedActive==="function"){ try{ ytproUpdateNativeSpeedActive(r); }catch(err){} }
   },
   ensureVideoReset:function(video){
     var id=ytproWatchId();
@@ -2849,7 +3205,6 @@ try{document.querySelectorAll('dislike-button-view-model')[0].children[0].childr
 /*THE 0NE AND 0NLY FUNCTION*/
 async function pkc(){
 ytproApplyPageTheme();
-try{ ytproWatchBarPosition(); }catch(e){}
 try{ ytproFullSpeedSync(); }catch(e){}
 
 /*Download handoff (2026-10-25，项目所有者指令)：第三方优先，内置面板绝不作为默认路径。
@@ -2915,6 +3270,11 @@ try{
 ytproMountWatchDislikes(dislikes);
 }catch(e){}
 
+try{
+ytproWatchSaveButtonSync();
+ytproInjectWatchSaveButton();
+}catch(e){}
+
 /*全屏锁胶囊显隐/兜底维护（docs/design/全屏锁定.md 7 节）*/
 try{ ytproLockMaintain(); }catch(e){}
 
@@ -2930,139 +3290,6 @@ try{ ytproLockMaintain(); }catch(e){}
 
 
 
-/*YouTube 原生弹层/面板是否打开（评论、简介、分享菜单、登录提示等）。
-
-实测到的真实形态（2026-12-13，Pixel_9 / Android 17）：
-
-| 形态 | 标签 | 定位 | 关键属性 |
-|---|---|---|---|
-| 简介/评论面板 | ytm-engagement-panel | fixed, z-index:4 | 无 role/aria-modal、无 scrim |
-| 底部弹层 | bottom-sheet-container | fixed | 打开时自身高度为 0，靠子元素 ytw-scrim 铺满 |
-| 登录提示 | dialog.dialog | 内联 | aria-modal=true，有实际高度 |
-
-三种形态没有任何共同属性，逐个列选择器必然再漏（前两次已经踩过）。
-因此判据改为按「实质行为」：任何【fixed/absolute 定位】且【覆盖到操作条所在
-区域】的可见元素，都视为遮挡层。操作条自己与它的祖先不计入。
-
-这比枚举标签可靠：新形态、改版后的新容器都自动覆盖。
-同时保留三条显式判据（dialog open / role=dialog / 全屏遮罩），
-用成本低的检查先短路。*/
-function ytproModalOpen(bar){
-  var w=window.innerWidth||411, h=window.innerHeight||800;
-  try{
-    var dlg=document.getElementsByTagName("dialog");
-    for(var i=0;i<dlg.length;i++){
-      if(dlg[i].open){ return true; }
-    }
-  }catch(e){}
-  try{
-    var mods=document.querySelectorAll("[aria-modal=true],[role=dialog]");
-    for(var j=0;j<mods.length;j++){
-      var m=mods[j];
-      if(m.hasAttribute("hidden")){ continue; }
-      var cs=window.getComputedStyle(m);
-      if(!cs || cs.display==="none" || cs.visibility==="hidden"){ continue; }
-      return true;
-    }
-  }catch(e){}
-  try{
-    var scrims=document.getElementsByClassName("ytw-scrim");
-    for(var k=0;k<scrims.length;k++){
-      var s=scrims[k];
-      if(s.hasAttribute("hidden")){ continue; }
-      var sc=window.getComputedStyle(s);
-      if(!sc || sc.display==="none" || sc.visibility==="hidden"){ continue; }
-      var sr=s.getBoundingClientRect();
-      if(sr.width>=w*0.9 && sr.height>=h*0.5){ return true; }
-    }
-  }catch(e){}
-  /*通用兜底一：YouTube 的 engagement panel（简介/评论/分享面板）。
-  实测：ytm-engagement-panel 为 position:fixed、z-index:4，无 role/aria-modal、
-  无 scrim，却因为操作条在 watch-content 内、未建立更高层叠上下文，实际盖住
-  了 z-index:2147483000 的操作条。判据取「存在、可见、高度>100、不是作者工具面板」。*/
-  try{
-    var eps=document.getElementsByTagName("ytm-engagement-panel");
-    for(var p=0;p<eps.length;p++){
-      var ep=eps[p];
-      if(ep.hasAttribute("hidden")){ continue; }
-      var ecs=window.getComputedStyle(ep);
-      if(!ecs || ecs.display==="none" || ecs.visibility==="hidden"){ continue; }
-      var er=ep.getBoundingClientRect();
-      if(er.height>100){ return true; }
-    }
-  }catch(e){}
-  /*通用兜底二：直接问「操作条中心点被谁命中」。
-  这是唯一不依赖标签名、改版也不会失效的判据：
-  若命中元素既不是操作条也不是它的子元素，就说明有东西盖在操作条上。
-  见 ytproBarCovered()，它与本函数分工：本函数回答「弹层开没开」，
-  ytproBarCovered() 回答「操作条眼下是否真被盖住」。*/
-  return false;
-}
-
-/*操作条是否被其他元素实际遮住（命中测试，不依赖标签名）。
-只取样操作条区域内的几个点，不做全量扫描，250ms 一轮可接受。*/
-function ytproBarCovered(bar){
-  try{
-    if(!bar){ return false; }
-    var r=bar.getBoundingClientRect();
-    if(r.height<=0){ return false; }
-    var xs=[0.25,0.5,0.75];
-    var ys=[0.3,0.7];
-    for(var i=0;i<xs.length;i++){
-      for(var j=0;j<ys.length;j++){
-        var px=Math.round(r.left+r.width*xs[i]);
-        var py=Math.round(r.top+r.height*ys[j]);
-        if(py<0 || py>window.innerHeight){ continue; }
-        var hit=document.elementFromPoint(px,py);
-        if(!hit){ continue; }
-        if(hit===bar || bar.contains(hit)){ continue; }
-        return true;
-      }
-    }
-  }catch(e){}
-  return false;
-}
-
-/*位置策略：宿主存在时插入标题元数据之后（标题与评论之间），缺失时使用
-底部固定条兜底。只移动同一个节点，保留按钮与事件绑定。
-定义在 if 块外：与 ytproModalOpen 同理，块内声明在节点已存在时不存在。*/
-function ytproWatchBarPosition(){
-  try{
-    var bar=document.getElementById("ytproMainDivE");
-    if(!bar){ return; }
-    var fs=document.fullscreenElement||document.webkitFullscreenElement;
-    var pip=(typeof window.isPIP!=="undefined" && window.isPIP);
-    var watch=window.location.href.indexOf("youtube.com/watch")>-1;
-    /*ytproModalOpen：已知弹层形态（dialog / role=dialog / 遮罩 / engagement-panel）。
-    ytproBarCovered：命中测试兜底——无论什么容器盖住操作条区域，都隐藏。
-    两者分工：前者便宜，先跑；后者在操作条可见时验证一次。
-    顺序很重要：先确认操作条当前处于可见态再判命中，否则 display:none 时
-    尺寸为 0、命中测试会误报。*/
-    if(!watch||fs||pip){
-      bar.style.display="none";
-      bar.style.position="fixed";bar.style.left="0";bar.style.right="0";bar.style.bottom="0";bar.style.top="auto";
-      return;
-    }
-    if(ytproModalOpen(bar)||(bar.style.display!=="none"&&ytproBarCovered(bar))){
-      bar.style.display="none";
-      bar.style.position="fixed";bar.style.left="0";bar.style.right="0";bar.style.bottom="0";bar.style.top="auto";
-      return;
-    }
-    var host=ytproWatchBarHost();
-    if(host&&host.parentNode){
-      if(bar.parentNode!==host.parentNode||bar.previousSibling!==host){
-        host.parentNode.insertBefore(bar,host.nextSibling);
-      }
-      bar.style.display="block";
-      bar.style.position="relative";bar.style.left="auto";bar.style.right="auto";bar.style.bottom="auto";bar.style.top="auto";
-    }else{
-      if(bar.parentNode!==document.body){ document.body.appendChild(bar); }
-      bar.style.display="block";
-      bar.style.position="fixed";bar.style.left="0";bar.style.right="0";bar.style.bottom="0";bar.style.top="auto";
-    }
-  }catch(e){}
-}
-setInterval(ytproWatchBarPosition,250);
 
 /*Check If Element Already Exists*/
 if(document.getElementById("ytproMainDivE") == null){
@@ -3091,45 +3318,8 @@ document.body.appendChild(ytproMainDivA);
   插到该 section 之后即为「标题与评论/相关视频之间」。
   旧锚点 slim-video-action-bar-actions / 新紧凑条类名仅作为不同版本 mweb 的备选；
   不使用 ytm-app 作为回退（会挂到 body 末尾，页面底部不可见）。*/
-/*在祖先链中找指定 class 的节点（老 WebView 无 Element.closest，手工向上走）。*/
-function ytproHasAncestorClass(el,cls){
-  try{
-    var p=el;
-    while(p && p!==document.body){
-      if(p.className && String(p.className).indexOf(cls)>-1){ return true; }
-      p=p.parentElement;
-    }
-  }catch(e){}
-  return false;
-}
-
-function ytproWatchBarHost(){
-  /*ytm-slim-video-metadata-section-renderer 是自定义标签名，不是 class，必须用TagName。
-  关键（2026-12-13 复现修复）：页面里存在多个实例（顶部 ambient-topbar 内也有一个），
-  盲取 [0] 会把操作条挂到顶栏尾部（top>4000，页面底部不可见，其他视频全部复现）。
-  必须只取父链包含 watch-below-the-player 的那个实例——标题元数据真归属地。*/
-  var metas=document.getElementsByTagName("ytm-slim-video-metadata-section-renderer");
-  for(var i=0;i<metas.length;i++){
-    if(metas[i].parentNode && ytproHasAncestorClass(metas[i],"watch-below-the-player")){ return metas[i]; }
-  }
-  /*回退 1：标题元素向上爬到所属 section（也校验 watch-below-the-player）。*/
-  var byTitle=document.getElementsByClassName("ytVideoMetadataViewModelTitle")[0]
-      ||document.getElementsByClassName("slim-video-metadata-header")[0];
-  if(byTitle){
-    var p=byTitle;
-    while(p && p.tagName && p.tagName.toLowerCase()!=="ytm-slim-video-metadata-section-renderer"){ p=p.parentElement; }
-    if(p && p.parentNode && ytproHasAncestorClass(p,"watch-below-the-player")){ return p; }
-  }
-  /*回退 2：watch-below-the-player 的第一个子节点（标题区开头，总比页面底部好）。*/
-  var below=document.getElementsByClassName("watch-below-the-player")[0];
-  if(below && below.parentNode){ return below; }
-  var bar=document.getElementsByClassName("ytCompactifyVideoActionBarViewModelActionButtons")[0]
-      ||document.getElementsByClassName("slim-video-action-bar-actions")[0];
-  if(bar && bar.parentNode && !ytproHasAncestorClass(bar,"ambient-topbar")){ return bar; }
-  return null;
-}
 /*把已存在的操作条移动到正确位置（保留节点与事件绑定）。
-2026-12-13：已删除无调用点的 ytproWatchBarRelocate；纠偏统一由 250ms 的
+2026-12-13：已删除无调用点的 ytproWatchBarRelocate；纠偏统一由事件调度的
 ytproWatchBarPosition 完成（两者判等条件相同，都是 previousSibling===host）。*/
 
 var ytproMainDiv=document.createElement("div");
@@ -3143,21 +3333,6 @@ ytproAbStyle();
 ytproMainDiv.className="ytpro-ab";
 }
 ytproMainDivA.appendChild(ytproMainDiv);
-
-/*Heart Button*/
-var ytproFavElem;
-if(ytproAbLegacy()){
-  ytproFavElem=document.createElement("div");
-  sty(ytproFavElem);
-  ytproFavElem.setAttribute("aria-label","保存到 YouTube 播放列表");
-  ytproFavElem.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M0 0h24v24H0V0z" fill="none"/><path fill="${c}" d="M19.66 3.99c-2.64-1.8-5.9-.96-7.66 1.1-1.76-2.06-5.02-2.91-7.66-1.1-1.4.96-2.28 2.58-2.34 4.29-.14 3.88 3.3 6.99 8.55 11.76l.1.09c.76.69 1.93.69 2.69-.01l.11-.1c5.25-4.76 8.68-7.87 8.55-11.75-.06-1.7-.94-3.32-2.34-4.28zM12.1 18.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg><span style="margin-left:8px">收藏<span>`;
-}else{
-  ytproFavElem=ytproAbItem(YTPRO_AB_INNER.fav,"收藏","保存到 YouTube 播放列表");
-}
-ytproMainDiv.appendChild(ytproFavElem);
-ytproPlaylistRefreshButton(ytproFavElem);
-
-
 
 /*Download Button*/
 var ytproDownVidElem;
@@ -3174,24 +3349,6 @@ function(){
 ytproSendToDownloader();
 });
 ytproBindBuiltinDownload(ytproDownVidElem);
-
-/*Speed Button：与播放器倍速共用 YTProSpeed 单一状态源，打开同一倍速面板。
-ytproSpeedBtn 开关（设置面板「倍速按钮」）关闭时隐藏。*/
-if(localStorage.getItem("ytproSpeedBtn") != "false"){
-var ytproSpeedBarElem;
-if(ytproAbLegacy()){
-  ytproSpeedBarElem=document.createElement("div");
-  sty(ytproSpeedBarElem);
-  ytproSpeedBarElem.textContent=YTProSpeed.current+"x 倍速";
-}else{
-  ytproSpeedBarElem=ytproAbItem(YTPRO_AB_INNER.speed,YTProSpeed.current+"x","选择播放倍速");
-}
-ytproSpeedBarElem.id="ytproSpeedBarBtn";
-ytproMainDiv.appendChild(ytproSpeedBarElem);
-ytproSpeedBarElem.addEventListener("click",function(){
-  ytproToggleSpeedFromBar(ytproSpeedBarElem);
-});
-}
 
 /*Copy / share helpers: current title + canonical URL.*/
 function ytproCurrentTitle(){
@@ -3401,7 +3558,260 @@ try{ ytproLockMaintain(); }catch(e){}
 }
 
 
-setInterval(pkc,250);
+/*在祖先链中找指定 class 的节点（老 WebView 无 Element.closest，手工向上走）。*/
+function ytproHasAncestorClass(el,cls){
+  try{
+    var p=el;
+    while(p && p!==document.body){
+      if(p.className && String(p.className).indexOf(cls)>-1){ return true; }
+      p=p.parentElement;
+    }
+  }catch(e){}
+  return false;
+}
+
+function ytproWatchBarHost(){
+  /*ytm-slim-video-metadata-section-renderer 是自定义标签名，不是 class，必须用TagName。
+  关键（2026-12-13 复现修复）：页面里存在多个实例（顶部 ambient-topbar 内也有一个），
+  盲取 [0] 会把操作条挂到顶栏尾部（top>4000，页面底部不可见，其他视频全部复现）。
+  必须只取父链包含 watch-below-the-player 的那个实例——标题元数据真归属地。*/
+  var metas=document.getElementsByTagName("ytm-slim-video-metadata-section-renderer");
+  for(var i=0;i<metas.length;i++){
+    if(metas[i].parentNode && ytproHasAncestorClass(metas[i],"watch-below-the-player")){ return metas[i]; }
+  }
+  /*回退 1：标题元素向上爬到所属 section（也校验 watch-below-the-player）。*/
+  var byTitle=document.getElementsByClassName("ytVideoMetadataViewModelTitle")[0]
+      ||document.getElementsByClassName("slim-video-metadata-header")[0];
+  if(byTitle){
+    var p=byTitle;
+    while(p && p.tagName && p.tagName.toLowerCase()!=="ytm-slim-video-metadata-section-renderer"){ p=p.parentElement; }
+    if(p && p.parentNode && ytproHasAncestorClass(p,"watch-below-the-player")){ return p; }
+  }
+  /*回退 2：watch-below-the-player 的第一个子节点（标题区开头，总比页面底部好）。*/
+  var below=document.getElementsByClassName("watch-below-the-player")[0];
+  if(below && below.parentNode){ return below; }
+  var bar=document.getElementsByClassName("ytCompactifyVideoActionBarViewModelActionButtons")[0]
+      ||document.getElementsByClassName("slim-video-action-bar-actions")[0];
+  if(bar && bar.parentNode && !ytproHasAncestorClass(bar,"ambient-topbar")){ return bar; }
+  return null;
+}
+
+/*YouTube 原生弹层/面板是否打开（评论、简介、分享菜单、登录提示等）。
+
+实测到的真实形态（2026-12-13，Pixel_9 / Android 17）：
+
+| 形态 | 标签 | 定位 | 关键属性 |
+|---|---|---|---|
+| 简介/评论面板 | ytm-engagement-panel | fixed, z-index:4 | 无 role/aria-modal、无 scrim |
+| 底部弹层 | bottom-sheet-container | fixed | 打开时自身高度为 0，靠子元素 ytw-scrim 铺满 |
+| 登录提示 | dialog.dialog | 内联 | aria-modal=true，有实际高度 |
+
+三种形态没有任何共同属性，逐个列选择器必然再漏（前两次已经踩过）。
+因此判据改为按「实质行为」：任何【fixed/absolute 定位】且【覆盖到操作条所在
+区域】的可见元素，都视为遮挡层。操作条自己与它的祖先不计入。
+
+这比枚举标签可靠：新形态、改版后的新容器都自动覆盖。
+同时保留三条显式判据（dialog open / role=dialog / 全屏遮罩），
+用成本低的检查先短路。*/
+function ytproModalOpen(bar){
+  var w=window.innerWidth||411, h=window.innerHeight||800;
+  try{
+    var dlg=document.getElementsByTagName("dialog");
+    for(var i=0;i<dlg.length;i++){
+      if(dlg[i].open){ return true; }
+    }
+  }catch(e){}
+  try{
+    var mods=document.querySelectorAll("[aria-modal=true],[role=dialog]");
+    for(var j=0;j<mods.length;j++){
+      var m=mods[j];
+      if(m.hasAttribute("hidden")){ continue; }
+      var cs=window.getComputedStyle(m);
+      if(!cs || cs.display==="none" || cs.visibility==="hidden"){ continue; }
+      return true;
+    }
+  }catch(e){}
+  try{
+    var scrims=document.getElementsByClassName("ytw-scrim");
+    for(var k=0;k<scrims.length;k++){
+      var s=scrims[k];
+      if(s.hasAttribute("hidden")){ continue; }
+      var sc=window.getComputedStyle(s);
+      if(!sc || sc.display==="none" || sc.visibility==="hidden"){ continue; }
+      var sr=s.getBoundingClientRect();
+      if(sr.width>=w*0.9 && sr.height>=h*0.5){ return true; }
+    }
+  }catch(e){}
+  /*通用兜底一：YouTube 的 engagement panel（简介/评论/分享面板）。
+  实测：ytm-engagement-panel 为 position:fixed、z-index:4，无 role/aria-modal、
+  无 scrim，却因为操作条在 watch-content 内、未建立更高层叠上下文，实际盖住
+  了 z-index:2147483000 的操作条。判据取「存在、可见、高度>100、不是作者工具面板」。*/
+  try{
+    var eps=document.getElementsByTagName("ytm-engagement-panel");
+    for(var p=0;p<eps.length;p++){
+      var ep=eps[p];
+      if(ep.hasAttribute("hidden")){ continue; }
+      var ecs=window.getComputedStyle(ep);
+      if(!ecs || ecs.display==="none" || ecs.visibility==="hidden"){ continue; }
+      var er=ep.getBoundingClientRect();
+      if(er.height>100){ return true; }
+    }
+  }catch(e){}
+  /*通用兜底二：直接问「操作条中心点被谁命中」。
+  这是唯一不依赖标签名、改版也不会失效的判据：
+  若命中元素既不是操作条也不是它的子元素，就说明有东西盖在操作条上。
+  见 ytproBarCovered()，它与本函数分工：本函数回答「弹层开没开」，
+  ytproBarCovered() 回答「操作条眼下是否真被盖住」。*/
+  return false;
+}
+
+/*操作条是否被其他元素实际遮住（命中测试，不依赖标签名）。
+只取样操作条区域内的几个点，不做全量扫描，仅在操作条调度时执行。*/
+function ytproBarCovered(bar){
+  try{
+    if(!bar){ return false; }
+    var r=bar.getBoundingClientRect();
+    if(r.height<=0){ return false; }
+    var xs=[0.25,0.5,0.75];
+    var ys=[0.3,0.7];
+    for(var i=0;i<xs.length;i++){
+      for(var j=0;j<ys.length;j++){
+        var px=Math.round(r.left+r.width*xs[i]);
+        var py=Math.round(r.top+r.height*ys[j]);
+        if(py<0 || py>window.innerHeight){ continue; }
+        var hit=document.elementFromPoint(px,py);
+        if(!hit){ continue; }
+        if(hit===bar || bar.contains(hit)){ continue; }
+        return true;
+      }
+    }
+  }catch(e){}
+  return false;
+}
+
+var ytproWatchBarState={
+  key:"",
+  display:"",
+  position:"",
+  host:null
+};
+function ytproWatchBarApply(bar,display,position,host){
+  var key=display+"|"+position+"|"+(host ? (host.parentNode ? "host" : "detached") : "none");
+  if(ytproWatchBarState.key===key && (!host || ytproWatchBarState.host===host) &&
+     bar.style.display===display && bar.style.position===position){ return; }
+  ytproWatchBarState.key=key;
+  ytproWatchBarState.display=display;
+  ytproWatchBarState.position=position;
+  ytproWatchBarState.host=host||null;
+  bar.style.display=display;
+  bar.style.position=position;
+  if(position==="relative"){
+    bar.style.left="auto";bar.style.right="auto";bar.style.bottom="auto";bar.style.top="auto";
+  }else{
+    bar.style.left="0";bar.style.right="0";bar.style.bottom="0";bar.style.top="auto";
+  }
+}
+
+/*位置策略：宿主存在时插入标题元数据之后（标题与评论之间），缺失时使用
+底部固定条兜底。只移动同一个节点，保留按钮与事件绑定。
+定义在 if 块外：与 ytproModalOpen 同理，块内声明在节点已存在时不存在。*/
+function ytproWatchBarPosition(){
+  try{
+    var bar=document.getElementById("ytproMainDivE");
+    if(!bar){ return; }
+    var fs=document.fullscreenElement||document.webkitFullscreenElement;
+    var pip=(typeof window.isPIP!=="undefined" && window.isPIP);
+    var watch=window.location.href.indexOf("youtube.com/watch")>-1;
+    /*ytproModalOpen：已知弹层形态（dialog / role=dialog / 遮罩 / engagement-panel）。
+    ytproBarCovered：命中测试兜底——无论什么容器盖住操作条区域，都隐藏。
+    两者分工：前者便宜，先跑；后者在操作条可见时验证一次。
+    顺序很重要：先确认操作条当前处于可见态再判命中，否则 display:none 时
+    尺寸为 0、命中测试会误报。*/
+    if(!watch||fs||pip){
+      ytproWatchBarApply(bar,"none","fixed",null);
+      return;
+    }
+    if(ytproModalOpen(bar)||(bar.style.display!=="none"&&ytproBarCovered(bar))){
+      ytproWatchBarApply(bar,"none","fixed",null);
+      return;
+    }
+    var host=ytproWatchBarHost();
+    if(host&&host.parentNode){
+      if(bar.parentNode!==host.parentNode||bar.previousSibling!==host){ host.parentNode.insertBefore(bar,host.nextSibling); }
+      ytproWatchBarApply(bar,"block","relative",host);
+    }else{
+      if(bar.parentNode!==document.body){ document.body.appendChild(bar); }
+      ytproWatchBarApply(bar,"block","fixed",null);
+    }
+  }catch(e){}
+}
+
+var ytproSyncBarFrame=0;
+var ytproSyncFeatureTimer=null;
+var ytproSyncFeaturePending=false;
+function ytproScheduleSync(bar,features){
+  if(bar && !ytproSyncBarFrame){
+    var barFrame=window.requestAnimationFrame || function(cb){ return setTimeout(cb,16); };
+    ytproSyncBarFrame=barFrame(function(){
+      ytproSyncBarFrame=0;
+      ytproBindModalObservers();
+      try{ ytproWatchBarPosition(); }catch(e){}
+    });
+  }
+  if(features){
+    ytproSyncFeaturePending=true;
+    if(!ytproSyncFeatureTimer){
+      ytproSyncFeatureTimer=setTimeout(function(){
+        ytproSyncFeatureTimer=null;
+        if(!ytproSyncFeaturePending){ return; }
+        ytproSyncFeaturePending=false;
+        try{ pkc(); }catch(e){}
+        try{ ytproObserverRun(); }catch(e){}
+      },180);
+    }
+  }
+}
+var ytproModalObservers=[];
+function ytproBindModalObservers(){
+  var nodes=[];
+  try{
+    nodes=document.querySelectorAll("ytm-engagement-panel,bottom-sheet-container,dialog,[role='dialog'],[aria-modal='true'],.ytw-scrim");
+  }catch(e){ return; }
+  for(var i=0;i<nodes.length;i++){
+    var node=nodes[i],known=false;
+    for(var j=0;j<ytproModalObservers.length;j++){
+      if(ytproModalObservers[j]===node){ known=true; break; }
+    }
+    if(known){ continue; }
+    try{
+      var modalObserver=new MutationObserver(function(){ ytproScheduleSync(true,false); });
+      modalObserver.observe(node,{attributes:true,attributeFilter:["hidden","style","class","aria-hidden","visibility"]});
+      ytproModalObservers.push(node);
+    }catch(e){}
+  }
+}
+function ytproScheduleNavigationSync(){
+  ytproScheduleSync(true,true);
+  setTimeout(function(){ ytproScheduleSync(true,true); },300);
+  setTimeout(function(){ ytproScheduleSync(true,true); },1200);
+}
+window.addEventListener("yt-navigate-finish",ytproScheduleNavigationSync);
+window.addEventListener("popstate",ytproScheduleNavigationSync);
+window.addEventListener("resize",function(){ ytproScheduleSync(true,false); });
+window.addEventListener("orientationchange",function(){ ytproScheduleSync(true,false); });
+window.addEventListener("fullscreenchange",function(){ ytproScheduleSync(true,true); });
+window.addEventListener("webkitfullscreenchange",function(){ ytproScheduleSync(true,true); });
+window.addEventListener("visibilitychange",function(){ ytproScheduleSync(true,false); });
+setInterval(function(){
+  if(window.location.href.indexOf("youtube.com/watch")<0){ return; }
+  ytproScheduleSync(true,false);
+  try{ ytproWatchSaveButtonSync(); }catch(e){}
+  try{ ytproInjectWatchSaveButton(); }catch(e){}
+},1000);
+
+
+try{ pkc(); }catch(e){}
+ytproScheduleSync(true,true);
 
 
 
@@ -3888,8 +4298,8 @@ document.getElementsByClassName('video-stream')[0].removeAttribute('disablepictu
 
 /*Block Ads*/
 var ads=document.getElementsByTagName("ad-slot-renderer");
-for(var x in ads){
-try{ads[x].remove();}catch{}
+for(var x=ads.length-1;x>=0;x--){
+try{ads[x].remove();}catch(e){}
 }
 try{
 document.getElementsByClassName("ad-interrupting")[0].getElementsByTagName("video")[0].currentTime=document.getElementsByClassName("ad-interrupting")[0].getElementsByTagName("video")[0].duration;
@@ -3910,12 +4320,10 @@ document.getElementsByTagName("ytm-companion-ad-renderer")[0].remove();
 
 /*Remove Open App*/
 try{
-document.querySelectorAll('a').forEach(a => {
-if (a.href.indexOf("intent://") > -1) {
-a.style.display = 'none';
-}
+document.querySelectorAll("a").forEach(function(a){
+  if(String(a.href||"").indexOf("intent://")>-1){ a.style.display="none"; }
 });
-}catch{}
+}catch(e){}
 /*Remove Promotion Element*/
 try{document.getElementsByTagName("ytm-paid-content-overlay-renderer")[0].style.display="none";}catch{}
 
@@ -3982,27 +4390,84 @@ Ve.style.transform="scale(1)";
 }
 
 
+var YTPRO_NATIVE_SPEED_PRESETS=[0.5,0.75,0.9,1,1.25,1.5,2,3];
+function ytproEnsureNativeSpeedStyle(){
+  if(document.getElementById("ytproNativeSpeedStyle")){ return; }
+  var st=document.createElement("style");
+  st.id="ytproNativeSpeedStyle";
+  st.textContent=".ytwVariableSpeedControllerViewModelButtonContainer [data-ytpro-speed].ytpro-speed-active button{box-shadow:inset 0 0 0 2px currentColor;}";
+  (document.head||document.documentElement).appendChild(st);
+}
+function ytproUpdateNativeSpeedActive(rate){
+  var r=(typeof rate==="number")?rate:parseFloat(rate);
+  if(isNaN(r)){ return; }
+  var btns=document.querySelectorAll(".ytwVariableSpeedControllerViewModelButtonContainer [data-ytpro-speed]");
+  for(var i=0;i<btns.length;i++){
+    var v=parseFloat(btns[i].getAttribute("data-ytpro-speed"));
+    var on=Math.abs(v-r)<0.001;
+    if(on){ btns[i].classList.add("ytpro-speed-active"); }
+    else{ btns[i].classList.remove("ytpro-speed-active"); }
+  }
+}
+function ytproApplyNativeSpeedPresets(el){
+  if(!el){ return; }
+  var current=el.querySelectorAll("[data-ytpro-speed]");
+  if(current.length===YTPRO_NATIVE_SPEED_PRESETS.length){
+    var v0=document.querySelector(".video-stream");
+    ytproUpdateNativeSpeedActive(v0 ? v0.playbackRate : 1);
+    return;
+  }
+  var tmpl=el.querySelector("ytw-variable-speed-controller-speed-button-view-model");
+  if(!tmpl){ return; }
+  ytproEnsureNativeSpeedStyle();
+  var frag=document.createDocumentFragment();
+  for(var i=0;i<YTPRO_NATIVE_SPEED_PRESETS.length;i++){
+    (function(rate){
+      var node=tmpl.cloneNode(true);
+      node.setAttribute("data-ytpro-speed",String(rate));
+      var btn=node.querySelector("button") || node;
+      btn.setAttribute("aria-label",rate+"x");
+      var text=node.querySelector(".ytSpecButtonShapeNextButtonTextContent");
+      if(text){ text.textContent=rate+"x"; }
+      var label=node.querySelector(".ytwVariableSpeedControllerSpeedButtonViewModelSpeedLabel");
+      if(label){ label.remove(); }
+      btn.addEventListener("click",function(e){
+        e.preventDefault();
+        e.stopPropagation();
+        var slider=document.getElementById("slider");
+        if(slider){
+          slider.value=String(rate);
+          try{ slider.dispatchEvent(new Event("input",{bubbles:true})); }catch(err){}
+        }
+        var video=document.querySelector(".video-stream");
+        if(video){ try{ video.playbackRate=rate; }catch(err){} }
+        ytproUpdateNativeSpeedActive(rate);
+      });
+      frag.appendChild(node);
+    })(YTPRO_NATIVE_SPEED_PRESETS[i]);
+  }
+  el.innerHTML="";
+  el.appendChild(frag);
+  var v1=document.querySelector(".video-stream");
+  ytproUpdateNativeSpeedActive(v1 ? v1.playbackRate : 1);
+}
 function extraSpeed(){
   var el=document.querySelector(".ytwVariableSpeedControllerViewModelButtonContainer");
- if(!el) return;
-
-
-const slider = document.getElementById("slider");
-/*滑动条上限与面板档位同步（2026-12-13）：原先写死 10，而面板与长按最大是 4，
-同一视频存在三个不同上限。现在统一取 YTPRO_SPEED_PRESETS 的最大值。*/
-var maxRate=YTPRO_SPEED_PRESETS[YTPRO_SPEED_PRESETS.length-1];
-if(!slider || parseFloat(slider.max)===maxRate) return;
-
-slider.max = maxRate;
-slider.ariaValueMax = String(maxRate);
-
-slider.addEventListener("input", () => {
-  const video = document.querySelector('.video-stream');
-  if (video){ video.playbackRate = parseFloat(slider.value); }
-});
-
-if(el.children.length >= 6) el.children[0].remove();
-
+  if(!el) return;
+  var slider=document.getElementById("slider");
+  if(slider && !slider.__ytproSpeedBound){
+    slider.__ytproSpeedBound=true;
+    var maxRate=YTPRO_SPEED_PRESETS[YTPRO_SPEED_PRESETS.length-1];
+    if(parseFloat(slider.max)!==maxRate){
+      slider.max = maxRate;
+      slider.ariaValueMax = String(maxRate);
+    }
+    slider.addEventListener("input", function(){
+      var video = document.querySelector(".video-stream");
+      if (video){ video.playbackRate = parseFloat(slider.value); }
+    });
+  }
+  ytproApplyNativeSpeedPresets(el);
 }
 
 /* ---- YTPro player controls ---- */
@@ -4140,9 +4605,8 @@ function injectSpeedControls(){
     return;
   }
 
-  /*2026-12-13 倍速入口统一：播放器顶栏胶囊已移除，入口为 watch 操作条
-  按钮（ytproSpeedBarBtn）与全屏 FAB 容器内的胶囊（ytproFullSpeedFab，
-  见 ytproFullSpeedSync），两者共用同一面板与 YTProSpeed 状态。*/
+  /*倍速入口：播放器设置菜单（原生）与全屏 FAB 容器内的胶囊
+  （ytproFullSpeedFab，见 ytproFullSpeedSync），两者共用 YTProSpeed 状态。*/
   ytproRemoveSpeedPill();
   return;
 }
@@ -4400,6 +4864,9 @@ function ytproObserverFlush(){
 function ytproObserverRun(){
 
 
+//watch 页原生「保存到播放列表」按钮复用
+try{ ytproWatchSaveButtonSync(); ytproInjectWatchSaveButton(); }catch(e){}
+
 //speed
 
 extraSpeed();
@@ -4446,11 +4913,64 @@ catch{}
 
 }
 
-const observer = new MutationObserver(function(){
-  if(!ytproObserverPending){
-    ytproObserverPending=true;
-    ytproObserverTimer=setTimeout(ytproObserverFlush, 200);
+function ytproMutationNodeKind(node){
+  var p=node;
+  while(p && p.nodeType===1){
+    var tag=String(p.tagName||"").toLowerCase();
+    var id=String(p.id||"").toLowerCase();
+    var cls=String(p.className||"").toLowerCase();
+    var section="";
+    try{ section=String(p.getAttribute("section-identifier")||"").toLowerCase(); }catch(e){}
+    var mark=tag+" "+id+" "+cls;
+    if(mark.indexOf("ytpro")>=0){ return "ignore"; }
+    if(mark.indexOf("ytm-comment")>=0 || mark.indexOf("comment-thread")>=0 ||
+       mark.indexOf("related-items")>=0 || mark.indexOf("watch-next")>=0 ||
+       mark.indexOf("ytm-rich-item-renderer")>=0 || section.indexOf("comment")>=0 ||
+       section.indexOf("related")>=0 || section.indexOf("watch-next")>=0){ return "ignore"; }
+    if(mark.indexOf("ytm-engagement-panel")>=0 || mark.indexOf("bottom-sheet-container")>=0 ||
+       mark.indexOf("dialog")>=0 || mark.indexOf("ytw-scrim")>=0){ return "bar"; }
+    if(mark.indexOf("watch-below-the-player")>=0 || mark.indexOf("ytm-slim-video-metadata")>=0 ||
+       mark.indexOf("ytvideo")>=0 ||
+       mark.indexOf("compactifyvideoactionbar")>=0 || mark.indexOf("slim-video-action-bar")>=0 ||
+       mark.indexOf("movie_player")>=0 || mark.indexOf("player-container-id")>=0 ||
+       mark.indexOf("video-stream")>=0 || mark.indexOf("ytp-")>=0 ||
+       mark.indexOf("speed")>=0 || mark.indexOf("dislike")>=0 ||
+       mark.indexOf("ad-slot-renderer")>=0 || mark.indexOf("ad-interrupting")>=0 ||
+       mark.indexOf("ytm-promoted-sparkles-web-renderer")>=0 ||
+       mark.indexOf("ytm-companion-ad-renderer")>=0 ||
+       mark.indexOf("ytm-paid-content-overlay-renderer")>=0 ||
+       mark.indexOf("ytp-ad-")>=0){ return "feature"; }
+    p=p.parentElement;
   }
+  return "none";
+}
+function ytproMutationKinds(records){
+  var bar=false,features=false;
+  for(var i=0;i<records.length;i++){
+    var record=records[i];
+    var kind=ytproMutationNodeKind(record.target);
+    if(kind==="ignore"){ continue; }
+    if(kind==="bar"){ bar=true; }
+    if(kind==="feature"){ features=true; }
+    if(record.addedNodes){
+      for(var j=0;j<record.addedNodes.length;j++){
+        var childKind=ytproMutationNodeKind(record.addedNodes[j]);
+        if(childKind==="bar"){ bar=true; }
+        if(childKind==="feature"){ features=true; }
+      }
+    }
+    if(record.target && record.target.nodeType===1){
+      var targetTag=String(record.target.tagName||"").toLowerCase();
+      if(targetTag==="ytm-engagement-panel" || targetTag==="bottom-sheet-container" ||
+         targetTag==="dialog" || targetTag==="ytw-scrim"){ bar=true; }
+    }
+  }
+  return {bar:bar||features,features:features};
+}
+const observer = new MutationObserver(function(records){
+  var kinds=ytproMutationKinds(records||[]);
+  if(!kinds.bar && !kinds.features){ return; }
+  ytproScheduleSync(kinds.bar,kinds.features);
 });
 
 // Start observing changes in the body
