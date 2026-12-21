@@ -4225,6 +4225,9 @@ function ytproWatchBarPosition(){
       if(bar.parentNode!==document.body){ document.body.appendChild(bar); }
       ytproWatchBarApply(bar,"block","fixed",null);
     }
+    /*总结按钮显隐与操作条同一调度：外层容器每次重算位置时同步按钮，
+    避免独立触发链（初始 800ms + yt-navigate-finish）覆盖不足。*/
+    try{ ytproYouChatBtnSync(); }catch(e){}
   }catch(e){}
 }
 
@@ -4287,6 +4290,7 @@ window.addEventListener("visibilitychange",function(){ ytproScheduleSync(true,fa
 setInterval(function(){
   if(window.location.href.indexOf("youtube.com/watch")<0){ return; }
   ytproScheduleSync(true,false);
+  try{ ytproYouChatBtnSync(); }catch(e){}
   try{ ytproWatchSaveButtonSync(); }catch(e){}
   try{ ytproInjectWatchSaveButton(); }catch(e){}
 },1000);
