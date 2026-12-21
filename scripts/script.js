@@ -17,7 +17,7 @@ var script = document.createElement('script'); script.src="//youtube.com/ytpro_c
 if(!YTProVer){
 
 /*Few Stupid Inits*/
-var YTProVer="4.31";
+var YTProVer="4.32";
 var ytoldV="";
 var isF=false;   //what is this for?
 var isAp=false; // oh it's for bg play 
@@ -912,7 +912,8 @@ pip:'<rect x="2.5" y="4.5" width="19" height="15" rx="2"/><rect x="12" y="12" wi
 open:'<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/>',
 crop:'<path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/>',
 speed:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
-summarize:'<path d="M12 3l1.8 7.2L21 12l-7.2 1.8L12 21l-1.8-7.2L3 12l7.2-1.8z"/>'
+/*Gemini 星形（曲线四角星），path 取自原生 YouChat 入口按钮（you-chat-entrypoint-button）实测 SVG。*/
+summarize:'<path d="M1 12c6.075 0 11 4.925 11 11 0-6.075 4.925-11 11-11-6.075 0-11-4.925-11-11 0 6.075-4.925 11-11 11z"/>'
 };
 
 function ytproAbIcon(inner){
@@ -1245,6 +1246,10 @@ function ytproPlaylistRefreshButton(btn){
 /*YouChat（Gemini 视频总结/提问）拦截与探测模块（里程碑1：纯观察验证，不修改任何请求）。
 链路依据：get_panel 接口逆向 Schema——POST /youtubei/v1/get_panel，continuation 令牌驱动多轮。
 拦截器叠加在现有 fetch 劫持（freezeHome）之上：先调用原链路，再旁路观察响应。*/
+/*路径 C 发送用的原 fetch 引用：在下方拦截器安装前绑定，
+使 YTPro 自发请求不经过观察器，避免指标重复计数。*/
+var YTPRO_YC_FETCH=window.fetch.bind(window);
+
 var ytproYouChat=(function(){
   var state={
     panelResponseCount:0,   /*累计捕获的 get_panel 响应数（观察指标）*/
@@ -1324,6 +1329,30 @@ var ytproYouChat=(function(){
     return _ycFetch(input,init);
   };
 
+  /*XHR 旁路观察（2026-12-21）：mweb 的 Innertube 请求可能走 XHR 而非 fetch，
+  fetch 拦截器收不到。这里只旁路读响应（不改请求、不阻断），供观察指标；
+  与下方路径 C 的 YTPRO_YC_FETCH 发送链互不干扰。URL 在 open 阶段记录。*/
+  var _ycXhrOpen=XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open=function(method,url){
+    try{ this._ycUrl=url; }catch(e){}
+    return _ycXhrOpen.apply(this,arguments);
+  };
+  var _ycXhrSend=XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send=function(body){
+    try{
+      var url=String(this._ycUrl||"");
+      if(url.indexOf("/youtubei/v1/get_panel")>=0){
+        this.addEventListener("load",function(){
+          try{
+            var t=this.responseType===""||this.responseType==="text" ? this.responseText : null;
+            if(t){ captureResponseBody(JSON.parse(t)); }
+          }catch(e){}
+        });
+      }
+    }catch(e){}
+    return _ycXhrSend.apply(this,arguments);
+  };
+
   /*探测原生提问按钮（渲染晚于导航，调用方带延时重试）*/
   function probeButton(){
     try{ ytproYouChatBtnSync(); }catch(e){}
@@ -1380,26 +1409,408 @@ var ytproYouChat=(function(){
   };
 })();
 
-/*YouChat 快捷总结：按钮显隐同步、点击展开面板、查找并点击预设问题。*/
+/*路径 C：自建 get_panel 请求链（依据 YouChat实机抓包分析 Schema），
+发送用上方 YTPRO_YC_FETCH（拦截器安装前绑定的原 fetch 引用）。
+整体 ES5：老 WebView 语法兼容（AGENTS.md §2.3）。*/
+
+function ytproYouChatToast(msg){
+  try{ Android.showToast(msg); return; }catch(e){}
+  ytproYouChatLog("toast: "+msg);
+}
+
+/*登录判定与播放列表面板同源：SAPISID / __Secure-3PAPISID 任一存在即视为已登录。*/
+function ytproYouChatReady(){
+  var cookie="";
+  try{ if(window.Android && typeof Android.getAllCookies==="function"){ cookie=Android.getAllCookies(ytproPlaylistOrigin())||""; } }catch(e){}
+  var secret=ytproPlaylistCookieFromString(cookie,"SAPISID") || ytproPlaylistCookieFromString(cookie,"__Secure-3PAPISID")
+    || ytproPlaylistCookie("SAPISID") || ytproPlaylistCookie("__Secure-3PAPISID");
+  if(!secret){ return {ok:false,reason:"notlogin"}; }
+  try{ ytproPlaylistConfig(); }catch(e){ return {ok:false,reason:"nocontext"}; }
+  if(!ytproYouChatFirstContinuation()){ return {ok:false,reason:"nocontinuation"}; }
+  return {ok:true};
+}
+
+/*首轮 continuation：ytInitialData 里与 PAyouchat 面板关联的 kta- token。
+筛选依据实机抓包（阶段三）：token 为 base64url 变体，解码后含 "youchat" 标识。*/
+function ytproYouChatFirstContinuation(){
+  try{
+    var data=window.ytInitialData;
+    if(!data){ return null; }
+    var tokens=[];
+    JSON.stringify(data,function(key,val){
+      if(typeof val==="string" && val.indexOf("kta-")===0 && tokens.indexOf(val)<0){ tokens.push(val); }
+      return val;
+    });
+    for(var i=0;i<tokens.length;i++){
+      if(ytproYouChatTokenHasYouchat(tokens[i])){ return tokens[i]; }
+    }
+  }catch(e){}
+  return null;
+}
+function ytproYouChatTokenHasYouchat(token){
+  try{
+    var b64=token.slice(4).replace(/-/g,"+").replace(/_/g,"/");
+    while(b64.length%4){ b64+="="; }
+    return window.atob(b64).indexOf("youchat")>=0;
+  }catch(e){ return false; }
+}
+
+function ytproYouChatSend(text,continuation){
+  var cfg=ytproPlaylistConfig();
+  var copy=JSON.parse(JSON.stringify(cfg.context));
+  var video=null;
+  try{ video=document.querySelector("video"); }catch(e){}
+  var offset="0";
+  if(video && isFinite(video.currentTime)){ offset=String(Math.floor(video.currentTime*1000)); }
+  var body={
+    context:copy,
+    continuation:continuation,
+    formData:{
+      inputComposerFormData:{
+        clientMessageId:"youchat-"+Date.now(),
+        playerOffsetMs:offset,
+        userInputText:text
+      }
+    }
+  };
+  var url=ytproPlaylistOrigin()+"/youtubei/v1/get_panel?key="+encodeURIComponent(cfg.key)+"&prettyPrint=false";
+  return YTPRO_YC_FETCH(url,{
+    method:"POST",
+    credentials:"include",
+    headers:{
+      "Content-Type":"application/json",
+      "X-Youtube-Client-Name":cfg.clientName,
+      "X-Youtube-Client-Version":cfg.version,
+      "X-Goog-AuthUser":cfg.authUser
+    },
+    body:JSON.stringify(body)
+  }).then(function(resp){
+    if(!resp.ok){ throw new Error("HTTP "+resp.status); }
+    return resp.json();
+  });
+}
+
+/*响应解析：提取 AI 回答正文与时间戳指令；结构漂移时 answer 为空并标 error。*/
+function ytproYouChatParse(data){
+  var result={answer:"",runs:[],msgId:null,error:null};
+  try{
+    var ops=data && data.onResponseReceivedCommand && data.onResponseReceivedCommand.listMutationCommand
+      && data.onResponseReceivedCommand.listMutationCommand.operations && data.onResponseReceivedCommand.listMutationCommand.operations.operations;
+    if(!ops || !ops.length){ result.error="parse"; return result; }
+    for(var i=0;i<ops.length;i++){
+      var contents=ops[i].insertItemSectionContent && ops[i].insertItemSectionContent.contents;
+      if(!contents){ continue; }
+      for(var j=0;j<contents.length;j++){
+        var vm=contents[j].youChatItemViewModel;
+        if(!vm){ continue; }
+        if(vm.id){ result.msgId=vm.id; }
+        if(vm.text && typeof vm.text.content==="string" && vm.text.content){ result.answer=vm.text.content; }
+        if(vm.text && vm.text.commandRuns && vm.text.commandRuns.length){ result.runs=vm.text.commandRuns; }
+      }
+    }
+    if(!result.answer && !result.runs.length){ result.error="parse"; }
+  }catch(e){ result.error="parse"; }
+  return result;
+}
+
+/*自建底部抽屉面板：结构沿用 ytproPlaylistPanel 的遮罩+sheet 模式。
+渲染全部用 DOM 构建，AI 回答不进 innerHTML（XSS 边界）。*/
+function ytproYouChatPanel(prefill){
+  var root=document.getElementById("ytproYouChatPanel");
+  if(root){ root.remove(); }
+  var tk=ytproUiTokens();
+  root=document.createElement("div");
+  root.id="ytproYouChatPanel";
+  var style=document.createElement("style");
+  style.textContent=""
+    +"#ytproYouChatPanel{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;background:"+tk.scrim+";display:flex;align-items:flex-end;justify-content:center;color:"+tk.text+";font-family:Roboto,Arial,sans-serif;}"
+    +"#ytproYouChatPanel *{box-sizing:border-box;}"
+    +"#ytproYouChatPanel .yc-sheet{width:100%;max-width:560px;max-height:88%;display:flex;flex-direction:column;background:"+tk.bg+";border-radius:24px 24px 0 0;overflow:hidden;}"
+    +"#ytproYouChatPanel .yc-head{height:56px;flex:0 0 56px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid "+tk.outline+";}"
+    +"#ytproYouChatPanel .yc-title{font-size:17px;font-weight:600;flex:1;}"
+    +"#ytproYouChatPanel .yc-close{border:0;background:transparent;color:"+tk.text+";font-size:24px;width:40px;height:40px;}"
+    +"#ytproYouChatPanel .yc-body{overflow:auto;-webkit-overflow-scrolling:touch;padding:16px;flex:1 1 auto;min-height:120px;}"
+    +"#ytproYouChatPanel .yc-q{margin:0 0 12px;padding:10px 12px;border-radius:14px;background:"+tk.raised+";font-size:15px;line-height:1.5;}"
+    +"#ytproYouChatPanel .yc-a{font-size:15px;line-height:1.6;}"
+    +"#ytproYouChatPanel .yc-a h1,#ytproYouChatPanel .yc-a h2,#ytproYouChatPanel .yc-a h3{font-size:16px;margin:12px 0 6px;}"
+    +"#ytproYouChatPanel .yc-a p{margin:0 0 10px;}"
+    +"#ytproYouChatPanel .yc-a ul,#ytproYouChatPanel .yc-a ol{margin:0 0 10px;padding-left:22px;}"
+    +"#ytproYouChatPanel .yc-a li{margin:4px 0;}"
+    +"#ytproYouChatPanel .yc-a code{font-family:monospace;background:"+tk.raised+";border-radius:4px;padding:1px 5px;font-size:13px;}"
+    +"#ytproYouChatPanel .yc-a pre{background:"+tk.raised+";border-radius:10px;padding:10px 12px;overflow:auto;margin:0 0 10px;}"
+    +"#ytproYouChatPanel .yc-a pre code{background:transparent;padding:0;}"
+    +"#ytproYouChatPanel .yc-a a{color:"+tk.text+";text-decoration:underline;}"
+    +"#ytproYouChatPanel .yc-a a.yc-ts{font-weight:600;}"
+    +"#ytproYouChatPanel .yc-loading{color:"+tk.sub+";font-size:14px;padding:8px 0;}"
+    +"#ytproYouChatPanel .yc-input{display:flex;gap:8px;padding:10px 12px 14px;border-top:1px solid "+tk.outline+";flex:0 0 auto;}"
+    +"#ytproYouChatPanel .yc-input input{flex:1 1 auto;min-width:0;height:44px;border:1px solid "+tk.outline+";border-radius:14px;background:"+tk.raised+";color:"+tk.text+";padding:0 12px;font-size:14px;}"
+    +"#ytproYouChatPanel .yc-input button{height:44px;border:0;border-radius:14px;background:"+tk.solid+";color:"+tk.solidFg+";padding:0 16px;font-size:14px;font-weight:600;flex:0 0 auto;}"
+    +"#ytproYouChatPanel .yc-input button:disabled{opacity:.5;}";
+  root.appendChild(style);
+  var sheet=document.createElement("div");
+  sheet.className="yc-sheet";
+  var head=document.createElement("div");
+  head.className="yc-head";
+  var title=document.createElement("b");
+  title.className="yc-title";
+  title.textContent="询问视频内容";
+  var closeBtn=document.createElement("button");
+  closeBtn.type="button";
+  closeBtn.className="yc-close";
+  closeBtn.setAttribute("aria-label","关闭");
+  closeBtn.textContent="×";
+  head.appendChild(title);head.appendChild(closeBtn);
+  sheet.appendChild(head);
+  var body=document.createElement("div");
+  body.className="yc-body";
+  sheet.appendChild(body);
+  var inputRow=document.createElement("div");
+  inputRow.className="yc-input";
+  var input=document.createElement("input");
+  input.type="text";
+  input.setAttribute("aria-label","问题");
+  input.placeholder="输入关于本视频的问题";
+  input.value=prefill||"";
+  var sendBtn=document.createElement("button");
+  sendBtn.type="button";
+  sendBtn.textContent="发送";
+  inputRow.appendChild(input);inputRow.appendChild(sendBtn);
+  sheet.appendChild(inputRow);
+  root.appendChild(sheet);
+  document.body.appendChild(root);
+  root.addEventListener("click",function(e){ if(e.target===root){ root.remove(); } });
+  closeBtn.addEventListener("click",function(){ root.remove(); });
+  function ask(text){
+    body.textContent="";
+    var q=document.createElement("div");
+    q.className="yc-q";
+    q.textContent=text;
+    body.appendChild(q);
+    var loading=document.createElement("div");
+    loading.className="yc-loading";
+    loading.textContent="正在生成回答…";
+    body.appendChild(loading);
+    sendBtn.disabled=true;
+    var cont=ytproYouChatFirstContinuation();
+    if(!cont){ loading.textContent="当前视频暂不支持 AI 问答"; sendBtn.disabled=false; return; }
+    ytproYouChatSend(text,cont).then(function(data){
+      var parsed=ytproYouChatParse(data);
+      if(parsed.error){ loading.textContent="回答获取失败，请稍后重试"; sendBtn.disabled=false; return; }
+      loading.remove();
+      var answer=document.createElement("div");
+      answer.className="yc-a";
+      answer.appendChild(ytproYouChatMarkdown(parsed.answer,parsed.runs));
+      body.appendChild(answer);
+      body.scrollTop=body.scrollHeight;
+      sendBtn.disabled=false;
+    }).catch(function(err){
+      ytproYouChatLog("send failed: "+(err && err.message ? err.message : err));
+      loading.textContent="请求失败，请稍后重试";
+      sendBtn.disabled=false;
+    });
+  }
+  sendBtn.addEventListener("click",function(){
+    var text=(input.value||"").trim();
+    if(text){ ask(text); }
+  });
+  input.addEventListener("keydown",function(e){
+    var k=e.key;
+    var code=e.keyCode||e.which;
+    if(k==="Enter"||code===13){ e.preventDefault(); sendBtn.click(); }
+  });
+}
+
+/*轻量 Markdown 渲染（ES5，无依赖）：标题/列表/代码块/加粗/链接/时间戳。
+逐行扫描构建 DOM；行内解析用文本切片，AI 内容不经 innerHTML。*/
+function ytproYouChatMarkdown(text,runs){
+  var frag=document.createDocumentFragment();
+  var lines=String(text||"").replace(/\r\n?/g,"\n").split("\n");
+  var i=0;
+  var listEl=null;
+  function closeList(){ listEl=null; }
+  while(i<lines.length){
+    var line=lines[i];
+    if(/^```/.test(line)){
+      var codeLines=[];
+      i++;
+      while(i<lines.length && !/^```/.test(lines[i])){ codeLines.push(lines[i]); i++; }
+      i++;
+      closeList();
+      var pre=document.createElement("pre");
+      var code=document.createElement("code");
+      code.textContent=codeLines.join("\n");
+      pre.appendChild(code);
+      frag.appendChild(pre);
+      continue;
+    }
+    var h=line.match(/^(#{1,6})\s+(.*)$/);
+    if(h){
+      closeList();
+      var level=h[1].length; if(level>3){ level=3; }
+      var hn=document.createElement("h"+level);
+      ytproYouChatInline(hn,h[2],runs);
+      frag.appendChild(hn);
+      i++;
+      continue;
+    }
+    var ul=line.match(/^[-*]\s+(.*)$/);
+    if(ul){
+      if(!listEl || listEl.tagName!=="UL"){ closeList(); listEl=document.createElement("ul"); frag.appendChild(listEl); }
+      var li1=document.createElement("li");
+      ytproYouChatInline(li1,ul[1],runs);
+      listEl.appendChild(li1);
+      i++;
+      continue;
+    }
+    var ol=line.match(/^\d+[.)]\s+(.*)$/);
+    if(ol){
+      if(!listEl || listEl.tagName!=="OL"){ closeList(); listEl=document.createElement("ol"); frag.appendChild(listEl); }
+      var li2=document.createElement("li");
+      ytproYouChatInline(li2,ol[1],runs);
+      listEl.appendChild(li2);
+      i++;
+      continue;
+    }
+    closeList();
+    if(line.trim()===""){ i++; continue; }
+    var p=document.createElement("p");
+    ytproYouChatInline(p,line,runs);
+    frag.appendChild(p);
+    i++;
+  }
+  return frag;
+}
+
+/*行内解析：时间戳（commandRuns 区间 + 文本匹配 fallback）、**bold**、
+[text](url)、`code`。未识别部分原样输出。*/
+function ytproYouChatInline(out,src,runs){
+  var text=String(src||"");
+  var marks=[];
+  if(runs){
+    for(var r=0;r<runs.length;r++){
+      var cmd=runs[r] && runs[r].onTap && runs[r].onTap.watchEndpoint;
+      if(cmd && typeof cmd.startTimeSeconds==="number"
+        && typeof runs[r].startIndex==="number" && typeof runs[r].length==="number"){
+        marks.push({start:runs[r].startIndex,end:runs[r].startIndex+runs[r].length,sec:cmd.startTimeSeconds});
+      }
+    }
+  }
+  var reTs=/(\d{1,2}:)?\d{1,2}:\d{2}/g;
+  var mt;
+  while((mt=reTs.exec(text))){ marks.push({start:mt.index,end:mt.index+mt[0].length,sec:ytproYouChatParseTs(mt[0])}); }
+  marks.sort(function(a,b){ return a.start-b.start; });
+  var clean=[];
+  var lastEnd=-1;
+  for(var c=0;c<marks.length;c++){
+    if(marks[c].start>=lastEnd){ clean.push(marks[c]); lastEnd=marks[c].end; }
+  }
+  var re=/(?:(\*\*)([^*]+)\*\*)|(?:\[([^\]]+)\]\(([^)\s]+)\))|(?:`([^`]+)`)/g;
+  var cursor=0;
+  var match;
+  function pushPlain(end){
+    if(end>cursor){ ytproYouChatTextWithTs(out,text.slice(cursor,end),clean); }
+  }
+  while((match=re.exec(text))){
+    if(match.index>cursor){ pushPlain(match.index); }
+    if(match[1]!==undefined){
+      var b=document.createElement("b");
+      ytproYouChatTextWithTs(b,match[2],clean);
+      out.appendChild(b);
+    }else if(match[3]!==undefined){
+      var a=document.createElement("a");
+      /*href protocol 白名单（XSS 边界）：AI 回答不可信，
+      只允许 http/https/mailto，拒绝 javascript:/data: 等危险协议。
+      不合规的链接降级为纯文本。*/
+      var href=String(match[4]||"");
+      if(/^(https?:|mailto:|\/)/i.test(href)){
+        a.href=href;
+        a.target="_blank";
+        a.rel="noopener noreferrer";
+        a.textContent=match[3];
+        out.appendChild(a);
+      }else{
+        out.appendChild(document.createTextNode(match[3]));
+      }
+    }else{
+      var cd=document.createElement("code");
+      cd.textContent=match[5];
+      out.appendChild(cd);
+    }
+    cursor=match.index+match[0].length;
+  }
+  pushPlain(text.length);
+}
+
+/*"mm:ss" / "h:mm:ss" → 秒；解析失败返回 0。*/
+function ytproYouChatParseTs(ts){
+  var parts=String(ts).split(":");
+  var sec=0;
+  for(var i=0;i<parts.length;i++){
+    var n=parseInt(parts[i],10);
+    if(isNaN(n)){ return 0; }
+    sec=sec*60+n;
+  }
+  return sec;
+}
+
+/*纯文本片段内的时间戳 → 可点链接；点击 seek 视频。*/
+function ytproYouChatTextWithTs(out,src,marks){
+  var text=String(src||"");
+  var cursor=0;
+  for(var i=0;i<marks.length;i++){
+    var m=marks[i];
+    if(m.start>=cursor && m.end<=text.length && m.start<m.end){
+      /*commandRuns 是全文绝对索引，逐行解析时会错位；切片不符合
+      时间戳格式的一律降级为纯文本，避免生成错误跳转。*/
+      var slice=text.slice(m.start,m.end);
+      if(!/^((\d{1,2}:)?\d{1,2}:\d{2})$/.test(slice)){ continue; }
+      if(m.start>cursor){ out.appendChild(document.createTextNode(text.slice(cursor,m.start))); }
+      var a=document.createElement("a");
+      a.className="yc-ts";
+      a.href="javascript:void(0)";
+      a.textContent=text.slice(m.start,m.end);
+      a.addEventListener("click",(function(sec){ return function(ev){
+        ev.preventDefault();
+        try{
+          var v=document.querySelector("video");
+          if(v){ v.currentTime=sec; }
+        }catch(e){}
+      };})(m.sec||0));
+      out.appendChild(a);
+      cursor=m.end;
+    }
+  }
+  if(cursor<text.length){ out.appendChild(document.createTextNode(text.slice(cursor))); }
+}
+
+/*YouChat 按钮显隐：watch 页即显示，不依赖原生入口与登录状态。
+未登录点击由 ytproYouChatSummarize 给出 toast，不做无反馈的静默跳转。*/
 function ytproYouChatBtnSync(){
   var btn=document.getElementById("ytproYouChatBtn");
   if(!btn){ return; }
   var onWatch=window.location.href.indexOf("youtube.com/watch")>=0;
-  var found=false;
-  try{ found=ytproYouChat.getState().buttonFound; }catch(e){}
-  btn.style.display=(onWatch && found) ? "" : "none";
+  btn.style.display=onWatch ? "" : "none";
 }
+/*YouChat 入口（路径 C 优先，路径 B 兜底）：
+就绪→打开自建面板并预填问题；未登录→toast；
+无 context/continuation→转发点击原生入口（路径 B）；原生入口不存在→toast。*/
 function ytproYouChatSummarize(){
-  var panelOpen=false;
-  try{ panelOpen=ytproYouChat.getState().panelOpen; }catch(e){}
-  if(!panelOpen){
-    var entryBtn=document.querySelector("button-view-model.you-chat-entrypoint-button button");
-    if(!entryBtn){ return; }
-    try{ entryBtn.click(); }catch(e){ return; }
-    setTimeout(function(){ ytproYouChatClickSuggestedPrompt(0); },500);
-  }else{
-    ytproYouChatClickSuggestedPrompt(0);
+  var ready=ytproYouChatReady();
+  if(ready.ok){
+    ytproYouChatPanel("总结视频");
+    return;
   }
+  if(ready.reason==="notlogin"){
+    ytproYouChatToast("登录 YouTube 后可使用 AI 问答");
+    return;
+  }
+  var entryBtn=document.querySelector("button-view-model.you-chat-entrypoint-button button");
+  if(!entryBtn){
+    ytproYouChatToast("当前账号暂不支持 YouChat");
+    return;
+  }
+  try{ entryBtn.click(); }catch(e){ return; }
+  setTimeout(function(){ ytproYouChatClickSuggestedPrompt(0); },500);
 }
 function ytproYouChatClickSuggestedPrompt(retry){
   var prompts=document.querySelectorAll("yt-suggested-prompt-view-model button, yt-suggested-prompt-view-model .ytButtonOrAnchorButton");
@@ -3485,7 +3896,7 @@ var ytproYouChatElem;
 if(ytproAbLegacy()){
 ytproYouChatElem=document.createElement("div");
 sty(ytproYouChatElem);
-ytproYouChatElem.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path fill="'+c+'" d="M12 3l1.8 7.2L21 12l-7.2 1.8L12 21l-1.8-7.2L3 12l7.2-1.8z"/></svg><span style="margin-left:2px">总结<span>';
+ytproYouChatElem.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path fill="'+c+'" d="M1 12c6.075 0 11 4.925 11 11 0-6.075 4.925-11 11-11-6.075 0-11-4.925-11-11 0 6.075-4.925 11-11 11z"/></svg><span style="margin-left:2px">总结</span>';
 }else{
 ytproYouChatElem=ytproAbItem(YTPRO_AB_INNER.summarize,"总结","总结视频（Gemini AI）");
 }
